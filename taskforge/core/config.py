@@ -1,0 +1,82 @@
+"""Typed process configuration, read from TASKFORGE_* variables and an optional .env file."""
+
+import re
+from typing import Literal
+from urllib.parse import parse_qsl, urlsplit
+
+from pydantic import Field, SecretStr, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# Connection options a URL may carry. An allowlist keeps credentials (password, sslpassword)
+# and overrides of host or session settings (host, options) out of the query string.
+_URL_QUERY_OPTIONS = frozenset(
+    {"sslmode", "sslrootcert", "sslcert", "sslkey", "channel_binding", "application_name"}
+)
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="TASKFORGE_",
+        env_file=".env",
+        env_file_encoding="utf-8",
+        env_ignore_empty=True,
+        # .env is shared with Docker Compose, which needs unprefixed POSTGRES_* keys.
+        extra="ignore",
+        # Validation errors are printed at startup and must not echo credentials.
+        hide_input_in_errors=True,
+        frozen=True,
+    )
+
+    app_name: str = Field(default="TaskForge", min_length=1, max_length=100)
+    # Defaults to the most restrictive mode; local development opts in explicitly.
+    environment: Literal["local", "test", "production"] = "production"
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
+    database_url: SecretStr | None = None
+    # Small by default: every connection is a PostgreSQL backend process.
+    db_pool_size: int = Field(default=3, ge=1, le=20)
+    db_max_overflow: int = Field(default=2, ge=0, le=20)
+    db_pool_timeout_seconds: float = Field(default=3, gt=0, le=30)
+    db_connect_timeout_seconds: int = Field(default=3, ge=2, le=30)  # libpq's minimum is 2.
+    db_statement_timeout_ms: int = Field(default=5000, ge=100, le=60_000)
+    db_lock_timeout_ms: int = Field(default=2000, ge=100, le=60_000)
+
+    @field_validator("log_level", mode="before")
+    @classmethod
+    def normalize_log_level(cls, value: object) -> object:
+        return value.upper() if isinstance(value, str) else value
+
+    @field_validator("database_url")
+    @classmethod
+    def validate_database_url(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is None:
+            return None
+        message = (
+            "expected postgresql+psycopg://user:password@host:port/database, percent-encoded, "
+            "with only TLS and application_name query parameters"
+        )
+        raw = value.get_secret_value()
+        # urlsplit silently drops tabs and newlines, so check the raw string first.
+        if (
+            any(char.isspace() or not char.isprintable() for char in raw)
+            or "#" in raw
+            or re.search(r"%(?![0-9A-Fa-f]{2})", raw)
+        ):
+            raise ValueError(message)
+        try:
+            url = urlsplit(raw)
+            _ = url.port  # Raises for a non-numeric or out-of-range port.
+            query = parse_qsl(url.query, strict_parsing=True) if url.query else []
+        except ValueError:
+            # The parser's message can quote part of a password, so do not chain it.
+            raise ValueError(message) from None
+        names = [name for name, _ in query]
+        if (
+            url.scheme != "postgresql+psycopg"
+            or not url.hostname
+            or not url.path.strip("/")
+            or url.netloc.count("@") > 1
+            or not set(names) <= _URL_QUERY_OPTIONS
+            or len(names) != len(set(names))
+        ):
+            raise ValueError(message)
+        return value

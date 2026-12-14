@@ -1,0 +1,42 @@
+[project]
+name = "taskforge"
+version = "0.1.0.dev0"
+description = "PostgreSQL-backed distributed background job engine (Phase 1A: persistence foundation)"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "alembic>=1.20.1",
+    "fastapi>=0.165.0",
+    "psycopg[binary]>=3.3.9",
+    "pydantic>=2.14.4",
+    "pydantic-settings>=2.16.3",
+    "sqlalchemy>=2.0,<2.1",
+    "uvicorn>=0.55.0",
+]
+
+[tool.uv]
+package = false
+required-version = ">=0.11.32"
+# Ignore releases younger than two weeks: compromised uploads are usually caught by then.
+exclude-newer = "14 days"
+
+[tool.pytest.ini_options]
+# Integration tests need PostgreSQL: run them with `pytest tests/integration`.
+testpaths = ["tests/unit"]
+pythonpath = ["."]
+addopts = ["--strict-markers", "--strict-config"]
+filterwarnings = ["error"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF"]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.29.0",
+    "pytest>=9.2.0",
+    "ruff>=0.17.6",
+]

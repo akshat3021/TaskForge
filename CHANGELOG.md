@@ -1,0 +1,29 @@
+# Changelog
+
+No releases yet.
+
+## Unreleased
+
+### Added
+- API application factory with `GET /health/live`.
+- Typed configuration with validation that does not echo input values.
+- Standard-library JSON logging with field and URL-credential redaction.
+- Unit tests, uv lockfile, CI workflow, optional PostgreSQL Compose file.
+- Architecture document, decision records 0001 to 0004, roadmap and agent instructions.
+
+### Changed (Phase 0.1 review)
+- Architecture: fixed execution deadline and watchdog design (ADR 0005); ADRs 0001 to 0004 marked Accepted; leases, renewal and recovery moved into Phase 2.
+- Dependencies re-locked with a 14-day release-age floor.
+
+### Fixed
+- Log redaction now covers non-`dict` mappings (such as HTTP headers), sets and more spellings of sensitive names.
+- A log call with mismatched format arguments no longer prints the raw arguments to stderr.
+
+### Phase 0 closure
+- Phase 0 conditionally accepted by the supervisor; roadmap restored to the canonical phases.
+- Fixed: logs emit `null` for NaN and Infinity; database URLs with fragments, whitespace or unlisted query parameters (including passwords) are rejected.
+
+### Phase 1A
+- Added SQLAlchemy 2.0.58, Psycopg 3.3.9 (binary), Alembic 1.20.1.
+- Database engine with bounded pool and timeouts; six-table schema; initial migration with guarded downgrade.
+- `GET /health/ready`; development project command; PostgreSQL integration tests and CI job.

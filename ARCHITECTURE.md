@@ -1,0 +1,268 @@
+# TaskForge architecture
+
+This describes the **design**. Implemented so far: liveness, readiness, configuration, logging, the database engine, the schema and its migration. Job behaviour (submission, claiming, leases, retries, security controls) is not implemented.
+
+Acceptance and implementation are separate. The decisions in [docs/adr/](docs/adr/) are **Accepted**. Values and items marked *proposed* still await approval.
+
+## System
+
+```mermaid
+flowchart LR
+  C[Client] -->|submit, query| A[FastAPI API]
+  D[React dashboard] -->|read| A
+  A --> P[(PostgreSQL<br/>authoritative job state)]
+  W1[Worker process] -->|claim, heartbeat, finalize| P
+  W2[Worker process] --> P
+```
+
+The API never executes jobs. Workers talk to PostgreSQL directly and keep working while the API is down. Database access is synchronous.
+
+Current layout: `taskforge/main.py`, `taskforge/core/`, `tests/unit/`. Intended later, created only when needed: `taskforge/api/`, `taskforge/db/`, `taskforge/jobs/` (domain rules), `taskforge/worker/`, `migrations/`, `dashboard/`, `tests/integration/`.
+
+## API routes
+
+| Route | Status |
+|---|---|
+| `GET /health/live` | Implemented: process is serving |
+| `GET /health/ready` | Implemented: database answers and schema revision matches |
+| `POST /api/v1/jobs` | Planned (1B) |
+| `GET /api/v1/jobs`, `GET /api/v1/jobs/{id}` | Planned (1B) |
+| `GET /api/v1/jobs/{id}/attempts`, `GET /api/v1/jobs/{id}/events` | Planned (1B; attempts appear from 2A) |
+| `GET /api/v1/workers` | Planned (2A) |
+| `GET /api/v1/metrics` | Planned (3B) |
+
+## Job lifecycle
+
+```mermaid
+stateDiagram-v2
+  [*] --> QUEUED: submit
+  QUEUED --> RUNNING: claim
+  RETRY_WAIT --> RUNNING: claim
+  RUNNING --> SUCCEEDED
+  RUNNING --> RETRY_WAIT: retryable failure or lost lease
+  RUNNING --> DEAD_LETTER: permanent failure or budget exhausted
+  SUCCEEDED --> [*]
+  DEAD_LETTER --> [*]
+```
+
+No other transition is valid. SUCCEEDED and DEAD_LETTER are terminal. Delayed execution is `available_at` in the future; there is no scheduler service or SCHEDULED state.
+
+## Data model
+
+```mermaid
+erDiagram
+  projects ||--o{ jobs : owns
+  projects ||--o{ api_keys : has
+  jobs ||--o{ job_attempts : records
+  jobs ||--o{ job_events : records
+  job_attempts |o--o{ job_events : "may reference"
+  workers ||--o{ job_attempts : performs
+  workers |o--o{ jobs : "currently leases"
+```
+
+All IDs are UUIDs unless stated; all times are `timestamptz` (UTC). Foreign keys follow the diagram and do not cascade deletes.
+
+| Table | Columns |
+|---|---|
+| `projects` | `id` PK, `name`, `created_at` |
+| `jobs` | `id` PK, `project_id` FK, `task_type`, `payload` jsonb, `status`, `priority`, `available_at`, `attempt_count`, `max_attempts`, `worker_id` FK null, `lease_token` null, `lease_expires_at` null, `attempt_deadline_at` null, `idempotency_key` null, `request_fingerprint`, `result` jsonb null, `last_error` null, `created_at`, `updated_at`, `completed_at` null |
+| `job_attempts` | `id` PK, `job_id` FK, `worker_id` FK, `attempt_number`, `started_at`, `deadline_at`, `finished_at` null, `outcome` null, `error` null, `duration_ms` null |
+| `workers` | `id` PK (new per process start), `name`, `registered_at`, `last_heartbeat_at`, `shutdown_state` (ACTIVE, DRAINING, STOPPED) |
+| `job_events` | `id` bigint PK, `job_id` FK, `attempt_id` FK null, `event_type`, `created_at`, `metadata` jsonb (bounded, sanitized) |
+| `api_keys` | `key_id` PK, `project_id` FK, `secret_digest`, `created_at`, `expires_at` null, `revoked_at` null |
+
+The models in `taskforge/db/models.py` are the authoritative schema; `migrations/` is its history.
+
+Constraints:
+
+- `UNIQUE (project_id, idempotency_key)`; rows with a null key do not conflict.
+- `UNIQUE (job_id, attempt_number)`, and `UNIQUE (job_id) WHERE finished_at IS NULL` (one open attempt).
+- `status` limited to the five states; `priority BETWEEN 0 AND 9`.
+- `max_attempts` 1 to 10 (the cap bounds retry arithmetic and abuse), `attempt_count BETWEEN 0 AND max_attempts`; claimable states require `attempt_count < max_attempts`; `attempt_count = 0` exactly when QUEUED.
+- `worker_id`, `lease_token`, `lease_expires_at`, `attempt_deadline_at` are each non-null exactly when `status = 'RUNNING'`, and `lease_expires_at <= attempt_deadline_at`. Leaving RUNNING clears all four; `job_attempts` keeps the history.
+- `completed_at` is non-null exactly in terminal states.
+- An attempt's `finished_at`, `outcome` and `duration_ms` are set together. Outcomes: SUCCEEDED, RETRYABLE_ERROR, PERMANENT_ERROR, LEASE_EXPIRED, DEADLINE_EXCEEDED.
+- An event's attempt must belong to the event's job (composite foreign key).
+- `payload` is a JSON object; event metadata is an object of at most 4 KiB; bounded text lengths; 32-byte key digests.
+
+Rows cannot express these, so **services must enforce them** in one transaction: valid state transitions; a RUNNING job has an open attempt with the same worker and deadline; a finished job has none; `attempt_number` follows `attempt_count`.
+
+Indexes beyond those backing primary and unique keys:
+
+| Index | Purpose |
+|---|---|
+| jobs `(priority DESC, available_at, created_at, id)` where claimable | Claim order |
+| jobs `(lease_expires_at)` where RUNNING | Recovery |
+| jobs `(project_id, created_at DESC, id DESC)` | Project listing |
+| job_attempts `(job_id)` unique where open | One open attempt |
+| job_events `(job_id, id)` | Event history |
+
+Attempt history uses the `(job_id, attempt_number)` unique index. Tests show the claim and recovery queries *can* use their indexes; no performance claim is made.
+
+## Database access and readiness
+
+Synchronous SQLAlchemy with Psycopg 3, READ COMMITTED. One `with sessions.begin()` block is one transaction. No schema is created at startup; only Alembic changes it.
+
+| Limit | Default |
+|---|---|
+| Pool size / overflow | 3 / 2 per process |
+| Pool checkout / connect timeout | 3 s / 3 s |
+| Statement / lock / idle-in-transaction timeout | 5 s / 2 s / 10 s |
+
+Migrations disable the statement timeout. Timeouts are sent as startup `options`, which some poolers (such as PgBouncer in transaction mode) reject.
+
+`/health/ready` returns 200 only if a query succeeds and `alembic_version` equals the revision the code expects, else 503 with no error detail. So an older API instance turns unready once a newer migration is applied. The timeouts bound normal failures, not every case: connect timeout applies per resolved address, and a network that stalls an established connection can exceed them.
+
+Destructive migrations require the database to be explicitly marked disposable (`taskforge/db/safety.py`).
+
+PostgreSQL error messages can quote row values even with parameters hidden. Write paths must log constraint names or SQLSTATE, never raw database errors.
+
+Dead-letter jobs stay in `jobs`.
+
+## Queue claim
+
+The queue uses READ COMMITTED with explicit row locks. A claim is one short transaction:
+
+```sql
+SELECT id, task_type FROM jobs
+WHERE status IN ('QUEUED', 'RETRY_WAIT')
+  AND available_at <= now()
+  AND attempt_count < max_attempts
+ORDER BY priority DESC, available_at, created_at, id
+FOR UPDATE SKIP LOCKED
+LIMIT 1;
+
+-- :max_runtime comes from the worker's handler registry for this task_type
+WITH clock AS (SELECT clock_timestamp() AS t)
+UPDATE jobs SET
+  status = 'RUNNING', attempt_count = attempt_count + 1,
+  worker_id = :worker, lease_token = :new_token,
+  attempt_deadline_at = clock.t + :max_runtime,
+  lease_expires_at = clock.t + LEAST(interval '30 seconds', :max_runtime),
+  updated_at = clock.t
+FROM clock
+WHERE jobs.id = :id
+RETURNING attempt_count, attempt_deadline_at;
+
+-- same transaction: insert the attempt (deadline_at = returned value) and the event
+COMMIT;  -- only then run the handler; no transaction stays open during a task
+```
+
+The clock is read once because each `clock_timestamp()` call returns a new value; separate calls could put a short task's lease past its deadline.
+
+`now()` is the transaction start time. For eligibility it can only be slightly early, which delays a job and never runs it ahead of schedule, and unlike volatile `clock_timestamp()` it can bound an index scan.
+
+Priority is best-effort: SKIP LOCKED passes over locked rows, and a steady stream of high-priority jobs can starve low-priority ones. There is no ageing.
+
+If the connection drops during COMMIT and the worker cannot tell whether it claimed, it does not run the job; the lease expires and recovery handles it, costing one attempt.
+
+## Worker execution and recovery
+
+| Setting (initial) | Value |
+|---|---|
+| Heartbeat interval | 5 s |
+| Lease duration / renewal interval | 30 s / 5 s |
+| Maximum runtime per attempt | 60 s default; no task type may register more than 120 s |
+| Recovery interval | 5 s |
+| Worker considered offline after | 15 s without heartbeat |
+| Idle polling | adaptive, 0.5 to 2 s |
+| Execution slots per process | 1 |
+| Recovery batch | 10 jobs per pass |
+| Control session `lock_timeout` / `statement_timeout` | 2 s / 4 s |
+| Watchdog cancellation grace | 2 s |
+
+These are initial, configurable engineering defaults, not benchmark results.
+
+
+Each process has a unique instance UUID, one execution thread, a control thread with its own session (heartbeats, renewal, recovery) and a watchdog timer.
+
+A **heartbeat** only says a process was recently alive. A **lease** authorizes one attempt on one job and is renewable. An **execution deadline** bounds that attempt and is never extended. A missing heartbeat alone never triggers recovery.
+
+Runtime limits belong to the server's handler registry. API clients cannot set or raise them.
+
+### Renewal and finalization
+
+Both require RUNNING state, the expected worker ID and lease token, an unexpired lease **and** an unexpired deadline. Time must be judged *after* any lock wait:
+
+1. `SELECT ... FROM jobs WHERE id = :id FOR UPDATE` (may block).
+2. In a **separate statement**, `UPDATE ... WHERE id = :id AND status = 'RUNNING' AND worker_id = :w AND lease_token = :t AND lease_expires_at > clock_timestamp() AND attempt_deadline_at > clock_timestamp()`.
+3. Zero rows means ownership is lost: roll back and discard the outcome.
+
+Renewal sets `lease_expires_at = LEAST(clock_timestamp() + interval '30 seconds', attempt_deadline_at)`.
+
+A single UPDATE is not enough: its time check can be evaluated before it blocks, and `now()` would be stale. The row lock is held until commit, so no recoverer can intervene after the check.
+
+### Watchdog
+
+- A monotonic timer starts before the claim is sent, so it does not fire later than the database deadline, barring clock drift or suspension. PostgreSQL time alone decides ownership.
+- It runs apart from the control thread and does no database or other blocking I/O.
+- At the deadline it requests cooperative cancellation. If the handler has not stopped after the grace period, it terminates the **whole worker process** (`os._exit`). Python cannot safely kill one thread.
+- An external process supervisor restarts the worker. Which one is chosen in Phase 2C; no new service is introduced.
+
+Limits: if the whole process is unresponsive (for example, code holding the GIL, or a suspended machine) the watchdog cannot run. The database lease still expires and the job is recovered, but that does **not** stop the old handler, which may keep producing side effects. Recovery can also start during the grace period. Handlers with side effects must be idempotent.
+
+### Recovery
+
+Recovery takes RUNNING jobs with `lease_expires_at <= now()` using `FOR UPDATE SKIP LOCKED`. Because a lease never exceeds its deadline, this also finds expired deadlines through the same index. In one transaction per job it closes the attempt, clears ownership and moves the job to RETRY_WAIT or DEAD_LETTER according to the remaining budget. The row lock plus PostgreSQL's recheck of an updated row stops two recoverers handling one attempt, and excludes a lease renewed in the meantime.
+
+The attempt outcome is `DEADLINE_EXCEEDED` if `lease_expires_at = attempt_deadline_at`, otherwise `LEASE_EXPIRED`. This is diagnostic only: for limits of 30 s or less, or a crash near the deadline, a crash and a timeout look the same. Both consume an attempt and follow the same retry rule.
+
+A pass is bounded to one batch, and the control thread renews its own lease between transactions when due. Server timeouts bound lock and statement waits; client connection and TCP timeouts are also needed for a stalled network.
+
+On graceful shutdown a worker stops claiming and tries to finish its current job; if it is killed, lease expiry covers it.
+
+### Required integration tests (real PostgreSQL)
+
+- A transaction waits on a row lock until the lease has expired; its renewal and finalization must change nothing (2B).
+- Renewal near the deadline is capped; renewal and finalization after it are rejected (2B).
+- A deliberately hung handler makes its worker exit, and the job is retried or dead-lettered (2C).
+- Concurrent recoverers process each abandoned attempt once (2C).
+
+## Retries
+
+- `max_attempts` defaults to 3, including the first. The count rises when a claim commits, so a job that crashes its worker is still bounded.
+- After failed attempt *n*: `capped = min(60, 2 * 2^(n-1))` seconds; delay is uniform in `[0.5 * capped, capped]`.
+- Handlers raise explicit retryable or permanent errors. Invalid payload, unknown task type and oversized result are permanent; unclassified exceptions are retryable.
+- Permanent failures and exhausted budgets go to DEAD_LETTER.
+
+## Idempotency (submission)
+
+- Scope is `(project_id, idempotency_key)`, enforced by the unique constraint, never by check-then-insert.
+- Normalization: validate into a typed model, apply defaults, then serialize as JSON with sorted keys and no insignificant whitespace. NaN and Infinity are rejected. No Unicode normalization; `1` and `1.0` differ.
+- Fingerprint: SHA-256 over a format version, task type, payload, priority, max attempts and the schedule *as requested*. The mutable `available_at` is excluded.
+- Insert with `ON CONFLICT (project_id, idempotency_key) DO NOTHING RETURNING`. If nothing returns, read the existing row in a new statement. Same fingerprint returns that job; a different one returns HTTP 409.
+- Retention: a key is remembered as long as its job row. If jobs are ever purged, a reused key creates a new job.
+
+## Execution guarantees and limits
+
+- Processing is **at-least-once**, subject to system availability and finite retries. A job can end in DEAD_LETTER without ever succeeding.
+- Duplicate execution is possible. Neither exactly-once execution nor exactly-once external side effects are guaranteed.
+- Submission idempotency does not make execution or side effects idempotent; handlers must do that themselves.
+- Lease tokens protect database state. They cannot undo external side effects.
+- Priority ordering is best-effort under concurrency.
+- Availability and durability depend on PostgreSQL.
+- Python threads cannot be forcibly terminated safely; the watchdog ends the process.
+- Lease or deadline expiry revokes database ownership only. It does not prove the old handler stopped.
+
+## Security model
+
+- API keys: at least 256 random bits, shown once, stored as a digest (SHA-256 is adequate for random keys, not for passwords), compared in constant time, sent in a header only.
+- Every query is scoped to the key's project and parameterized.
+- Typed, bounded input. Proposed limits: 64 KiB payload, 64 KiB result, 4 KiB event metadata, plus queue quotas and submission rate limits.
+- Secrets redacted from logs and stored errors. Restricted CORS. HTTPS in public deployment. Database on a private network.
+- No privileged key in frontend code; no secrets in Git.
+- Handlers come from an explicit allowlist: no remote code, user-controlled commands, unrestricted URLs or arbitrary file access.
+- A future public demo defaults to read-only sanitized monitoring (no payloads, results or errors); submission is authenticated and resource-limited.
+- Demo handlers, bounded and individually enabled: `text.sha256`, `text.word_count`, `math.sum`, `demo.sleep`, `demo.fail_until_attempt`, `demo.permanent_failure`.
+
+Until Phase 3A there is no authentication. Phases 1A to 2C use one fixed local development project, bind to `127.0.0.1` and must not be publicly exposed.
+
+## Resource efficiency
+
+One API process and one or two workers for local development. Bounded pools (each worker needs two connections), adaptive polling, no broker, no Docker requirement.
+
+## Open questions
+
+1. **Claim index under load.** Many not-yet-due, high-priority rows are scanned before due lower-priority ones. Keep the design and measure in Phase 4.
+2. **Mixed worker versions.** An old worker could dead-letter a task type it does not know. Acceptable while all workers are upgraded together.
+3. **Recovery placement.** Every worker's control thread runs recovery, so no extra service is needed. With no workers alive, nothing is recovered until one starts.

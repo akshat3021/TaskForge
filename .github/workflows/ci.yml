@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.11.32"
+          python-version: "3.12"
+      - run: uv lock --check
+      - run: uv sync --locked
+      - run: uv run --locked ruff check .
+      - run: uv run --locked ruff format --check .
+      - run: uv run --locked pytest -q
+
+  integration:
+    # Service containers need a Linux runner.
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          # Credentials of a throwaway container that exists only for this job.
+          POSTGRES_PASSWORD: ci-only
+          POSTGRES_DB: taskforge_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d taskforge_test"
+          --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      TASKFORGE_TEST_DATABASE_URL: postgresql+psycopg://postgres:ci-only@127.0.0.1:5432/taskforge_test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+        with:
+          version: "0.11.32"
+          python-version: "3.12"
+      - run: uv sync --locked
+      - name: Mark the test database as disposable
+        env:
+          PGPASSWORD: ci-only
+        run: >-
+          psql -h 127.0.0.1 -U postgres -d taskforge_test -v ON_ERROR_STOP=1
+          -c "COMMENT ON DATABASE taskforge_test IS 'taskforge:disposable-test'"
+      - run: uv run --locked pytest -q tests/integration
