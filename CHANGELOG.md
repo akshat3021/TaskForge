@@ -27,3 +27,8 @@ No releases yet.
 - Added SQLAlchemy 2.0.58, Psycopg 3.3.9 (binary), Alembic 1.20.1.
 - Database engine with bounded pool and timeouts; six-table schema; initial migration with guarded downgrade.
 - `GET /health/ready`; development project command; PostgreSQL integration tests and CI job.
+
+### Phase 1B
+- Added `POST /api/v1/jobs` with task validation, transactional submission events and concurrency-safe idempotency; job, attempt and event queries.
+- Added task registry and `TASKFORGE_ENABLED_TASKS`; sanitized error responses; loopback-only access to job routes.
+- Fixed: the connection pool is disposed even if the application lifespan fails.

@@ -1,5 +1,7 @@
 # Roadmap
 
+Current: Phases 0 and 1A accepted; 1B awaiting review.
+
 Each phase needs the previous one accepted by the supervisor. Acceptance always includes passing checks, updated documentation and honest reporting. Do not renumber without approval.
 
 | Phase | Objective | Acceptance gate |

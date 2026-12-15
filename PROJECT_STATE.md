@@ -1,41 +1,40 @@
 # Project state
 
-**Status: PHASE_1A_AWAITING_SUPERVISOR_REVIEW** · Last implementation: 2026-12-14
+**Status: PHASE_1B_AWAITING_SUPERVISOR_REVIEW** · Last implementation: 2026-12-15
 
 ## Phase history
-Phase 0: conditionally accepted by the supervisor. Its closure gate passed; the environment-specific gaps below remain.
+Phase 0 conditionally accepted; Phase 1A reviewed and accepted (Phase 1B authorized).
 
 ## Approved scope
-Phase 1A only. Phase 1B is not authorized.
+Phase 1B only. Phase 2A is not authorized.
 
 ## Completed
-Liveness and readiness; database engine; six-table schema and migration `0001`; development project command; configuration and logging fixes; 59 unit and 50 integration tests; CI integration job (defined, not run).
+Job submission with idempotency, job/attempt/event queries, task registry, safe error handling. No execution.
 
 ## Verification
-Linux sandbox with PostgreSQL 17.12. See [docs/TEST_REPORT.md](docs/TEST_REPORT.md).
+**Owner, on Windows 10 (reported, not reproduced here), Phase 1A baseline:** lock, lint, format, 59 unit and 50 integration tests, migration to `0001`, `alembic check`, development project, API liveness.
+
+**Implementer, Linux sandbox, this phase:** see [docs/TEST_REPORT.md](docs/TEST_REPORT.md).
 
 ## Unverified
-- Nothing has run on the owner's Windows laptop.
-- GitHub Actions has never run remotely.
-- Docker Compose was not started (unchanged in this phase).
-- Managed or TLS database connections were not tested.
-- Job behaviour and state transitions are not implemented.
+- Phase 1B on Windows.
+- The owner's commit `5dc6b8d` (repository not accessible); work is based on the Phase 1A export.
+- Remote GitHub Actions; the owner's live readiness response.
 
 ## Known limitations
-- No authentication; bind to localhost only. `/health/ready` is unauthenticated and uses a pool connection.
-- PostgreSQL error messages can contain row values; nothing returns them today, but an uncaught write error would log them.
-- Readiness is not strictly time-bounded on a stalled established connection.
-- Redaction misses secrets in free text, opaque objects and header pair lists.
-- No request logging. No lock prevents two concurrent migration runs.
+- No authentication, rate limits or queue quotas. Any local process can use the API; a local reverse proxy would defeat the loopback check.
+- Offset pagination, capped at offset 10,000.
+- Request bodies are size-bounded but not time-bounded.
+- Readiness is not strictly time-bounded on a stalled connection.
 
-## Decisions
-ADRs 0001 to 0005 are Accepted. Phase 1A choices for review: `max_attempts` cap of 10; QUEUED means zero attempts; payload must be a JSON object; event metadata capped at 4 KiB in the database; attempt outcome names; downgrade guard.
+## Decisions for review
+Default priority 5; all six tasks disabled until listed; past schedules mean now, 365-day horizon; 128 KiB raw body; offset pagination; payload visible in the single-job view; `Host`, client-address and content-type checks.
 
 ## Key files
-`taskforge/db/`, `migrations/`, `taskforge/main.py`, `tests/integration/`, `ARCHITECTURE.md`
+`taskforge/jobs/`, `taskforge/api/`, `tests/integration/test_job_api.py`, `ARCHITECTURE.md`
 
 ## Next proposed task
-After review, Phase 1B: job submission and queries with idempotency, including a safe database error handler.
+Phase 2A: worker registration, atomic claiming and execution.
 
 ## Blockers
-Supervisor review. The owner needs PostgreSQL 17 to verify on the laptop.
+Supervisor review.

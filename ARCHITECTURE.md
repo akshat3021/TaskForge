@@ -1,6 +1,6 @@
 # TaskForge architecture
 
-This describes the **design**. Implemented so far: liveness, readiness, configuration, logging, the database engine, the schema and its migration. Job behaviour (submission, claiming, leases, retries, security controls) is not implemented.
+This describes the **design**. Implemented so far: health endpoints, configuration, logging, the schema and migration, and job submission and queries. **Nothing executes jobs**: claiming, leases, retries and authentication are not implemented.
 
 Acceptance and implementation are separate. The decisions in [docs/adr/](docs/adr/) are **Accepted**. Values and items marked *proposed* still await approval.
 
@@ -25,11 +25,59 @@ Current layout: `taskforge/main.py`, `taskforge/core/`, `tests/unit/`. Intended 
 |---|---|
 | `GET /health/live` | Implemented: process is serving |
 | `GET /health/ready` | Implemented: database answers and schema revision matches |
-| `POST /api/v1/jobs` | Planned (1B) |
-| `GET /api/v1/jobs`, `GET /api/v1/jobs/{id}` | Planned (1B) |
-| `GET /api/v1/jobs/{id}/attempts`, `GET /api/v1/jobs/{id}/events` | Planned (1B; attempts appear from 2A) |
+| `POST /api/v1/jobs` | Implemented |
+| `GET /api/v1/jobs`, `GET /api/v1/jobs/{id}` | Implemented |
+| `GET /api/v1/jobs/{id}/attempts`, `GET /api/v1/jobs/{id}/events` | Implemented (attempts stay empty until 2A) |
 | `GET /api/v1/workers` | Planned (2A) |
 | `GET /api/v1/metrics` | Planned (3B) |
+
+## Job API contract
+
+**Access.** No authentication yet. Job routes exist only when the environment is `local` or `test`, require a loopback client address and a `Host` of `127.0.0.1`, `localhost` or `[::1]`, and act on the fixed development project. Do not put a proxy in front: it would look like a local caller.
+
+**Submit.** `POST /api/v1/jobs`, `Content-Type: application/json` (this also blocks cross-site browser posts).
+
+| Field | Rule |
+|---|---|
+| `task_type` | Registered and enabled |
+| `payload` | Object matching the task, at most 64 KiB as compact UTF-8 |
+| `priority` | 0 to 9, default 5 |
+| `max_attempts` | 1 to 10, default 3 |
+| `scheduled_at` | Optional, with timezone, at most 365 days ahead |
+| `Idempotency-Key` header | Optional, 1 to 200 visible ASCII characters |
+
+The raw body is limited to 128 KiB. Unknown fields, coerced types, duplicate keys, NaN, infinity, NUL and unpaired surrogates are rejected. A past `scheduled_at` is accepted and means now, so backdating cannot jump the queue.
+
+A new job returns **202** (`QUEUED`, zero attempts) with `Location`; a replay returns **200** with `idempotent_replay: true` and the job's current status. The job and its `SUBMITTED` event commit together before any response.
+
+**Tasks.** Each must be listed in `TASKFORGE_ENABLED_TASKS` (none by default). Runtime limits are 60 s each, capped at 120 s by the server; execution behaviour is a contract for Phase 2A.
+
+| Task | Payload | Execution contract |
+|---|---|---|
+| `text.sha256` | `text` up to 50,000 characters | SHA-256 hex of the UTF-8 text |
+| `text.word_count` | same | Count of whitespace-separated words |
+| `math.sum` | `values`: 1 to 1,000 numbers within ±1e12 | Sum |
+| `demo.sleep` | `seconds`: 0 to 30 | Sleep, then succeed |
+| `demo.fail_until_attempt` | `succeed_on_attempt`: 1 to 10 | Retryable failure before that attempt |
+| `demo.permanent_failure` | empty object | Permanent failure |
+
+**Queries.** All take `limit` (1 to 100, default 20) and `offset` (0 to 10,000) and return `{items, limit, offset, has_more}`. The job list filters by `status`, `task_type` and `priority`, newest first with ID as tiebreaker; attempts are ordered by number, events by ID. Unknown parameters are rejected. Offset pages can repeat or skip rows while jobs are being inserted. Only the single-job view returns the payload; lease tokens and fingerprints are never returned.
+
+**Errors** are `{"error": {"code", "message", "fields"?}}`.
+
+| Status | Codes |
+|---|---|
+| 400 | `invalid_json` |
+| 403 | `local_access_only` |
+| 404 | `job_not_found` (also for another project's job), `not_found` |
+| 409 | `idempotency_conflict` |
+| 413 | `body_too_large`, `payload_too_large` |
+| 415 | `unsupported_media_type` |
+| 422 | `invalid_request`, `unknown_task_type`, `task_not_enabled`, `invalid_idempotency_key` |
+| 500 | `internal_error` |
+| 503 | `database_not_configured`, `database_unavailable`, `project_not_configured`, `submission_outcome_unknown` |
+
+`submission_outcome_unknown` means the commit was not acknowledged. The server never retries it. Retry with the same key; without a key, check the list first.
 
 ## Job lifecycle
 
@@ -231,6 +279,10 @@ On graceful shutdown a worker stops claiming and tries to finish its current job
 - Normalization: validate into a typed model, apply defaults, then serialize as JSON with sorted keys and no insignificant whitespace. NaN and Infinity are rejected. No Unicode normalization; `1` and `1.0` differ.
 - Fingerprint: SHA-256 over a format version, task type, payload, priority, max attempts and the schedule *as requested*. The mutable `available_at` is excluded.
 - Insert with `ON CONFLICT (project_id, idempotency_key) DO NOTHING RETURNING`. If nothing returns, read the existing row in a new statement. Same fingerprint returns that job; a different one returns HTTP 409.
+- Defaults are applied before hashing, so omitting a field equals sending its default. Timestamps are converted to UTC. Key order and whitespace do not matter; `1` and `1.0` differ.
+- A replay is revalidated first: if its task has since been disabled, it receives 422.
+- Keys prevent duplicate **submission** only. They say nothing about duplicate execution.
+- A competing request waits for an uncommitted holder of the key, up to `lock_timeout`, then gets 503 and can safely retry.
 - Retention: a key is remembered as long as its job row. If jobs are ever purged, a reused key creates a new job.
 
 ## Execution guarantees and limits
@@ -248,12 +300,12 @@ On graceful shutdown a worker stops claiming and tries to finish its current job
 
 - API keys: at least 256 random bits, shown once, stored as a digest (SHA-256 is adequate for random keys, not for passwords), compared in constant time, sent in a header only.
 - Every query is scoped to the key's project and parameterized.
-- Typed, bounded input. Proposed limits: 64 KiB payload, 64 KiB result, 4 KiB event metadata, plus queue quotas and submission rate limits.
+- Typed, bounded input: 64 KiB payload and 4 KiB event metadata are enforced. A 64 KiB result limit (2A), queue quotas and rate limits (3A) are not yet.
 - Secrets redacted from logs and stored errors. Restricted CORS. HTTPS in public deployment. Database on a private network.
 - No privileged key in frontend code; no secrets in Git.
 - Handlers come from an explicit allowlist: no remote code, user-controlled commands, unrestricted URLs or arbitrary file access.
 - A future public demo defaults to read-only sanitized monitoring (no payloads, results or errors); submission is authenticated and resource-limited.
-- Demo handlers, bounded and individually enabled: `text.sha256`, `text.word_count`, `math.sum`, `demo.sleep`, `demo.fail_until_attempt`, `demo.permanent_failure`.
+- Task types are all demonstration handlers, bounded and individually enabled: `text.sha256`, `text.word_count`, `math.sum`, `demo.sleep`, `demo.fail_until_attempt`, `demo.permanent_failure`.
 
 Until Phase 3A there is no authentication. Phases 1A to 2C use one fixed local development project, bind to `127.0.0.1` and must not be publicly exposed.
 

@@ -9,10 +9,14 @@ from fastapi import FastAPI, Request, Response
 from pydantic import BaseModel
 from sqlalchemy import Engine
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import sessionmaker
 
+from taskforge.api import jobs
+from taskforge.api.errors import register_error_handlers
 from taskforge.core.config import Settings
 from taskforge.core.logging import configure_logging
 from taskforge.db.engine import SCHEMA_REVISION, create_database_engine, current_schema_revision
+from taskforge.jobs.registry import TASKS
 
 logger = logging.getLogger(__name__)
 
@@ -52,14 +56,18 @@ def ready(request: Request, response: Response) -> Readiness:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-    yield
-    if app.state.engine is not None:
-        app.state.engine.dispose()
+    try:
+        yield
+    finally:
+        if app.state.engine is not None:
+            app.state.engine.dispose()
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings()
     configure_logging(settings.log_level)
+    if unknown := settings.enabled_tasks - TASKS.keys():
+        raise ValueError(f"TASKFORGE_ENABLED_TASKS names unknown tasks: {sorted(unknown)}")
 
     expose_docs = settings.environment != "production"
     app = FastAPI(
@@ -70,7 +78,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         openapi_url="/openapi.json" if expose_docs else None,
     )
     # Creating an engine opens no connection, so startup does not depend on PostgreSQL.
-    app.state.engine = create_database_engine(settings) if settings.database_url else None
+    engine = create_database_engine(settings) if settings.database_url else None
+    app.state.engine = engine
+    # Objects stay readable after commit so responses are built from committed rows.
+    app.state.sessions = sessionmaker(engine, expire_on_commit=False) if engine else None
+    app.state.enabled_tasks = settings.enabled_tasks
+    register_error_handlers(app)
     app.add_api_route("/health/live", live, methods=["GET"], tags=["health"])
     app.add_api_route(
         "/health/ready",
@@ -79,5 +92,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         tags=["health"],
         responses={503: {"model": Readiness}},
     )
+    # Fail closed: without authentication the job API does not exist in production.
+    if settings.environment in ("local", "test"):
+        app.include_router(jobs.router)
     logger.info("application created", extra={"environment": settings.environment})
     return app

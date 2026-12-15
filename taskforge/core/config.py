@@ -1,11 +1,11 @@
 """Typed process configuration, read from TASKFORGE_* variables and an optional .env file."""
 
 import re
-from typing import Literal
+from typing import Annotated, Literal
 from urllib.parse import parse_qsl, urlsplit
 
 from pydantic import Field, SecretStr, field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 # Connection options a URL may carry. An allowlist keeps credentials (password, sslpassword)
 # and overrides of host or session settings (host, options) out of the query string.
@@ -32,6 +32,8 @@ class Settings(BaseSettings):
     environment: Literal["local", "test", "production"] = "production"
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] = "INFO"
     database_url: SecretStr | None = None
+    # Comma-separated task types that may be submitted. Nothing is enabled by default.
+    enabled_tasks: Annotated[frozenset[str], NoDecode] = frozenset()
     # Small by default: every connection is a PostgreSQL backend process.
     db_pool_size: int = Field(default=3, ge=1, le=20)
     db_max_overflow: int = Field(default=2, ge=0, le=20)
@@ -44,6 +46,13 @@ class Settings(BaseSettings):
     @classmethod
     def normalize_log_level(cls, value: object) -> object:
         return value.upper() if isinstance(value, str) else value
+
+    @field_validator("enabled_tasks", mode="before")
+    @classmethod
+    def split_task_list(cls, value: object) -> object:
+        if isinstance(value, str):
+            return frozenset(name.strip() for name in value.split(",") if name.strip())
+        return value
 
     @field_validator("database_url")
     @classmethod

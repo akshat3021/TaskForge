@@ -2,12 +2,12 @@
 
 A background job processing engine on PostgreSQL, built to study concurrency control, crash recovery and reliable delivery.
 
-**Status: Phase 1A (database foundation), awaiting review. No jobs can be submitted or executed yet.** See [PROJECT_STATE.md](PROJECT_STATE.md).
+**Status: Phase 1B (job submission), awaiting review. Jobs can be submitted and inspected, but TaskForge cannot execute them yet.** See [PROJECT_STATE.md](PROJECT_STATE.md).
 
 | Implemented | Planned (not built) |
 |---|---|
-| `GET /health/live`, `GET /health/ready` | Job submission and query API under `/api/v1` |
-| PostgreSQL schema and Alembic migration | Workers, leases, retries, dead-lettering |
+| Health endpoints, PostgreSQL schema and migration | Workers and task execution |
+| Job submission with idempotency, job/attempt/event queries | Leases, retries, dead-lettering |
 | Validated configuration, JSON logging | API keys, quotas, rate limits |
 | Unit and PostgreSQL integration tests, CI definition | Monitoring dashboard and benchmarks |
 
@@ -23,7 +23,7 @@ uv run --locked uvicorn --factory taskforge.main:create_app --host 127.0.0.1 --p
 
 `http://127.0.0.1:8000/health/live` returns `{"status":"ok"}`. This means only that the API process is serving requests; it says nothing about PostgreSQL or workers. API docs are at `/docs` when `TASKFORGE_ENVIRONMENT` is `local` or `test`. The default is `production`, which hides them.
 
-There is no authentication yet. Keep the server bound to `127.0.0.1`.
+There is no authentication yet, so job routes exist only in `local` and `test` environments. Keep the server bound to `127.0.0.1`.
 
 ## Checks
 
@@ -83,6 +83,34 @@ uv run --locked pytest -q tests/integration
 TASKFORGE_TEST_DATABASE_URL='postgresql+psycopg://taskforge:PASSWORD@127.0.0.1:5432/taskforge_test' \
   uv run --locked pytest -q tests/integration
 ```
+
+## Submit a job
+
+Add the task types you want to `.env` (an existing `.env` from an earlier phase lacks this line, and every submission is then refused):
+
+```
+TASKFORGE_ENVIRONMENT=local
+TASKFORGE_ENABLED_TASKS=text.sha256,text.word_count,math.sum,demo.sleep,demo.fail_until_attempt,demo.permanent_failure
+```
+
+With the database migrated, the development project created and the API running:
+
+```powershell
+# Windows PowerShell
+$body = '{"task_type":"text.sha256","payload":{"text":"Hello TaskForge"},"priority":5}'
+$job = Invoke-RestMethod -Method Post http://127.0.0.1:8000/api/v1/jobs -ContentType "application/json" -Headers @{ "Idempotency-Key" = "demo-1" } -Body $body
+Invoke-RestMethod http://127.0.0.1:8000/api/v1/jobs/$($job.id)
+Invoke-RestMethod http://127.0.0.1:8000/api/v1/jobs/$($job.id)/events
+```
+
+```sh
+# Linux
+curl -i -H 'Content-Type: application/json' -H 'Idempotency-Key: demo-1' \
+  -d '{"task_type":"text.sha256","payload":{"text":"Hello TaskForge"}}' \
+  http://127.0.0.1:8000/api/v1/jobs
+```
+
+Windows PowerShell 5.1 does not send non-ASCII text as UTF-8 by default; use `/docs` for such payloads. Full contract: [ARCHITECTURE.md](ARCHITECTURE.md#job-api-contract).
 
 ## Documentation
 
