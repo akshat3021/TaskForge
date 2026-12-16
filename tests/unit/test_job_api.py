@@ -149,3 +149,50 @@ def test_pool_is_disposed_even_if_the_application_fails() -> None:
         asyncio.run(fail_during_lifespan())
 
     assert app.state.engine.pool is not original
+
+
+def test_openapi_documents_the_error_responses_of_each_route() -> None:
+    paths = local_app().openapi()["paths"]
+    error_ref = {"$ref": "#/components/schemas/ErrorResponse"}
+
+    def schema(path: str, method: str, status: str) -> Any:
+        return paths[path][method]["responses"][status]["content"]["application/json"]["schema"]
+
+    for status in ("400", "403", "409", "413", "415", "422", "503"):
+        assert schema("/api/v1/jobs", "post", status) == error_ref
+    assert "200" in paths["/api/v1/jobs"]["post"]["responses"]  # The idempotent replay.
+    for suffix in ("", "/attempts", "/events"):
+        assert schema(f"/api/v1/jobs/{{job_id}}{suffix}", "get", "404") == error_ref
+    assert schema("/api/v1/jobs", "get", "422") == error_ref  # Not FastAPI's default shape.
+
+
+@pytest.mark.parametrize(
+    ("body", "expected_field"),
+    [
+        (
+            {"task_type": "math.sum", "payload": {"values": [1]}, "SECRET_FIELD": 1},
+            "<unknown field>",
+        ),
+        (
+            {"task_type": "math.sum", "payload": {"values": [1], "SECRET_FIELD": 1}},
+            "payload.<unknown field>",
+        ),
+    ],
+)
+def test_unknown_field_names_are_not_echoed_in_validation_errors(
+    body: dict[str, Any], expected_field: str
+) -> None:
+    import json
+
+    response = post(local_app(), content=json.dumps(body))
+
+    assert code(response) == (422, "invalid_request")
+    assert response.json()["error"]["fields"][0]["field"] == expected_field
+    assert "SECRET_FIELD" not in response.text
+
+
+def test_unknown_query_parameter_names_are_not_echoed() -> None:
+    response = get(local_app(), "/api/v1/jobs?SECRET_PARAMETER=1")
+
+    assert code(response) == (422, "invalid_request")
+    assert "SECRET_PARAMETER" not in response.text

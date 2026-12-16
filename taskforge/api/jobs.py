@@ -90,6 +90,39 @@ class Event(ResponseModel):
     metadata: dict[str, Any] = Field(validation_alias="details")
 
 
+class FieldError(BaseModel):
+    field: str
+    message: str
+
+
+class ErrorBody(BaseModel):
+    code: str
+    message: str
+    fields: list[FieldError] | None = None
+
+
+class ErrorResponse(BaseModel):
+    error: ErrorBody
+
+
+_ERROR_TEXT = {
+    400: "Malformed JSON",
+    403: "Caller is not local",
+    404: "Job not found",
+    409: "Idempotency-Key reused for a different request",
+    413: "Body or payload too large",
+    415: "Content-Type is not application/json",
+    422: "Validation failed",
+    503: "Database unavailable, project missing or submission outcome unknown",
+}
+
+
+def errors(*statuses: int) -> dict[int | str, dict[str, Any]]:
+    return {
+        status: {"model": ErrorResponse, "description": _ERROR_TEXT[status]} for status in statuses
+    }
+
+
 class Page[Item](BaseModel):
     items: list[Item]
     limit: int
@@ -128,7 +161,10 @@ def get_sessions(request: Request) -> sessionmaker[Session]:
 Sessions = Annotated[sessionmaker[Session], Depends(get_sessions)]
 
 router = APIRouter(
-    prefix="/api/v1/jobs", tags=["jobs"], dependencies=[Depends(require_local_caller)]
+    prefix="/api/v1/jobs",
+    tags=["jobs"],
+    dependencies=[Depends(require_local_caller)],
+    responses=errors(403, 503),
 )
 
 
@@ -162,7 +198,10 @@ def _idempotency_key(request: Request) -> str | None:
     "",
     status_code=202,
     response_model=SubmissionResponse,
-    responses={200: {"model": SubmissionResponse, "description": "Idempotent replay"}},
+    responses={
+        200: {"model": SubmissionResponse, "description": "Idempotent replay"},
+        **errors(400, 409, 413, 415, 422),
+    },
     openapi_extra={
         "requestBody": {
             "required": True,
@@ -184,20 +223,20 @@ async def submit(request: Request, response: Response, sessions: Sessions) -> Su
     return result
 
 
-@router.get("", response_model=Page[JobSummary])
+@router.get("", response_model=Page[JobSummary], responses=errors(422))
 def list_jobs(sessions: Sessions, query: Annotated[JobQuery, Query()]) -> Any:
     with sessions() as session:
         items, has_more = queries.list_jobs(session, DEV_PROJECT_ID, **query.model_dump())
     return _page(JobSummary, items, query, has_more)
 
 
-@router.get("/{job_id}", response_model=JobDetail)
+@router.get("/{job_id}", response_model=JobDetail, responses=errors(404, 422))
 def get_job(job_id: UUID, sessions: Sessions) -> Any:
     with sessions() as session:
         return JobDetail.model_validate(queries.get_job(session, DEV_PROJECT_ID, job_id))
 
 
-@router.get("/{job_id}/attempts", response_model=Page[Attempt])
+@router.get("/{job_id}/attempts", response_model=Page[Attempt], responses=errors(404, 422))
 def list_attempts(job_id: UUID, sessions: Sessions, query: Annotated[PageQuery, Query()]) -> Any:
     with sessions() as session:
         items, has_more = queries.list_attempts(
@@ -206,7 +245,7 @@ def list_attempts(job_id: UUID, sessions: Sessions, query: Annotated[PageQuery, 
     return _page(Attempt, items, query, has_more)
 
 
-@router.get("/{job_id}/events", response_model=Page[Event])
+@router.get("/{job_id}/events", response_model=Page[Event], responses=errors(404, 422))
 def list_events(job_id: UUID, sessions: Sessions, query: Annotated[PageQuery, Query()]) -> Any:
     with sessions() as session:
         items, has_more = queries.list_events(session, DEV_PROJECT_ID, job_id, **query.model_dump())

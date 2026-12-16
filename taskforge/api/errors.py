@@ -12,7 +12,8 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.exc import InterfaceError, OperationalError, SQLAlchemyError, TimeoutError
 from starlette.exceptions import HTTPException
 
-from taskforge.jobs.errors import RequestRejected
+from taskforge.db.engine import describe_database_error
+from taskforge.jobs.errors import RequestRejected, field_path
 
 logger = logging.getLogger(__name__)
 
@@ -36,7 +37,7 @@ def _rejected(request: Request, error: RequestRejected) -> JSONResponse:
 
 def _invalid_parameters(request: Request, error: RequestValidationError) -> JSONResponse:
     fields = [
-        {"field": ".".join(str(part) for part in item["loc"])[:100], "message": item["msg"]}
+        {"field": field_path(item["loc"], item["type"]), "message": item["msg"]}
         for item in error.errors()[:10]
     ]
     return error_response(422, "invalid_request", "Request validation failed", fields)
@@ -48,16 +49,7 @@ def _http_error(request: Request, error: HTTPException) -> JSONResponse:
 
 
 def _database_error(request: Request, error: SQLAlchemyError) -> JSONResponse:
-    original = getattr(error, "orig", None)
-    diagnostic = getattr(original, "diag", None)
-    logger.error(
-        "database error",
-        extra={
-            "error_class": type(error).__name__,
-            "sqlstate": getattr(original, "sqlstate", None),
-            "constraint": getattr(diagnostic, "constraint_name", None),
-        },
-    )
+    logger.error("database error", extra=describe_database_error(error))
     if isinstance(error, OperationalError | InterfaceError | TimeoutError):
         return error_response(
             503,

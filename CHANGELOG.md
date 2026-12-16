@@ -32,3 +32,14 @@ No releases yet.
 - Added `POST /api/v1/jobs` with task validation, transactional submission events and concurrency-safe idempotency; job, attempt and event queries.
 - Added task registry and `TASKFORGE_ENABLED_TASKS`; sanitized error responses; loopback-only access to job routes.
 - Fixed: the connection pool is disposed even if the application lifespan fails.
+
+### Phase 2A
+- Added `python -m taskforge.worker`: registration, atomic claiming, task handlers, lease renewal, guarded finalization, retry backoff, dead-lettering and graceful shutdown.
+- Extended the task registry with handlers and result contracts.
+- Phase 1B corrections: OpenAPI documents error responses; unknown field names are no longer echoed in validation errors.
+- Fixed: NUL characters are rejected in handler results.
+
+### Phase 2A review fixes
+- Fixed (TF-007): finalization now reads the clock after both the job and the attempt row locks are held, and requires the attempt to match the claim's worker and attempt number.
+- Fixed (TF-008): the worker verifies that the lease-control thread stopped; if not, it starts no further job and exits with status 1. Renewal continues while the outcome is recorded. Added `TASKFORGE_WORKER_CONTROL_JOIN_TIMEOUT_SECONDS`.
+- Tests: child worker processes are killed when a test ends or times out.

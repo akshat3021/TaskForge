@@ -173,7 +173,7 @@ def test_meaningful_differences_change_the_fingerprint(changed: dict[str, Any]) 
 def test_runtime_limits_are_server_controlled_and_capped() -> None:
     assert all(0 < task.max_runtime_seconds <= MAX_TASK_RUNTIME_SECONDS for task in TASKS.values())
     with pytest.raises(ValueError, match="runtime"):
-        TaskDefinition("x", TextPayload, MAX_TASK_RUNTIME_SECONDS + 1, "too long")
+        TaskDefinition("x", TextPayload, MAX_TASK_RUNTIME_SECONDS + 1, "too long", lambda *_: {})
 
 
 def test_text_that_only_spells_out_an_escape_is_accepted() -> None:

@@ -6,6 +6,7 @@ It fails, rather than skips, when that is not the case.
 """
 
 import os
+import threading
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -13,9 +14,10 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import Connection, Engine, make_url, text
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, sessionmaker
 
 from taskforge.core.config import Settings
+from taskforge.db.dev_project import ensure_dev_project
 from taskforge.db.engine import create_database_engine
 from taskforge.db.safety import require_disposable_database
 
@@ -78,3 +80,34 @@ def connection(engine: Engine) -> Iterator[Connection]:
 def session(connection: Connection) -> Iterator[Session]:
     with Session(bind=connection, join_transaction_mode="create_savepoint") as session:
         yield session
+
+
+def empty_tables(engine: Engine) -> None:
+    # Destructive: `engine` has already verified that this database is disposable.
+    with engine.begin() as connection:
+        tables = "projects, workers, jobs, job_attempts, job_events"
+        connection.execute(text(f"TRUNCATE {tables} CASCADE"))
+
+
+@pytest.fixture
+def database(engine: Engine) -> Iterator[sessionmaker[Session]]:
+    """Committed data with the development project; emptied afterwards."""
+    empty_tables(engine)
+    ensure_dev_project(engine)
+    try:
+        yield sessionmaker(engine, expire_on_commit=False)
+    finally:
+        empty_tables(engine)
+
+
+def wait_until_blocked(engine: Engine) -> None:
+    query = text(
+        "SELECT count(*) FROM pg_stat_activity "
+        "WHERE datname = current_database() AND wait_event_type = 'Lock'"
+    )
+    for _ in range(500):
+        with engine.connect() as connection:
+            if connection.execute(query).scalar_one():
+                return
+        threading.Event().wait(0.02)
+    pytest.fail("the competing statement never blocked")

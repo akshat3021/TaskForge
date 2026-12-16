@@ -16,7 +16,7 @@ from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
 from taskforge.db.models import MAX_ATTEMPTS_LIMIT, Job, JobEvent
-from taskforge.jobs.errors import RequestRejected
+from taskforge.jobs.errors import RequestRejected, contains_nul, field_path
 from taskforge.jobs.registry import TASKS
 
 MAX_BODY_BYTES = 128 * 1024  # Raw body: leaves room for \uXXXX escaping of a 64 KiB payload.
@@ -61,20 +61,9 @@ def _reject(message: str, fields: list[dict[str, str]] | None = None) -> NoRetur
 def _field_errors(error: ValidationError, prefix: str = "") -> list[dict[str, str]]:
     # Locations and messages only; `input` would echo the submitted values.
     return [
-        {
-            "field": (prefix + ".".join(str(part) for part in item["loc"]))[:100],
-            "message": item["msg"],
-        }
+        {"field": field_path(item["loc"], item["type"], prefix), "message": item["msg"]}
         for item in error.errors(include_input=False, include_url=False)[:10]
     ]
-
-
-def _contains_nul(value: object) -> bool:
-    if isinstance(value, str):
-        return "\x00" in value
-    if isinstance(value, dict):
-        return any(_contains_nul(part) for item in value.items() for part in item)
-    return isinstance(value, list) and any(_contains_nul(item) for item in value)
 
 
 def _check_json(body: bytes) -> None:
@@ -97,7 +86,7 @@ def _check_json(body: bytes) -> None:
             body.decode(), object_pairs_hook=unique_keys, parse_float=finite, parse_constant=finite
         )
         _canonical(document)  # Raises for lone surrogates.
-        if _contains_nul(document):  # jsonb cannot store U+0000.
+        if contains_nul(document):  # jsonb cannot store U+0000.
             raise ValueError("NUL character")
     except (ValueError, RecursionError):
         raise RequestRejected(

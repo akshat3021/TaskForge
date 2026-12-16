@@ -47,6 +47,17 @@ def create_database_engine(
     )
 
 
+def describe_database_error(error: Exception) -> dict[str, str | None]:
+    """The loggable facts of a database error. Its message can quote row values."""
+    original = getattr(error, "orig", None)
+    diagnostic = getattr(original, "diag", None)
+    return {
+        "error_class": type(error).__name__,
+        "sqlstate": getattr(original, "sqlstate", None),
+        "constraint": getattr(diagnostic, "constraint_name", None),
+    }
+
+
 def current_schema_revision(engine: Engine) -> str | None:
     with engine.connect() as connection:
         return connection.execute(

@@ -4,7 +4,7 @@ import re
 from typing import Annotated, Literal
 from urllib.parse import parse_qsl, urlsplit
 
-from pydantic import Field, SecretStr, field_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 # Connection options a URL may carry. An allowlist keeps credentials (password, sslpassword)
@@ -41,6 +41,22 @@ class Settings(BaseSettings):
     db_connect_timeout_seconds: int = Field(default=3, ge=2, le=30)  # libpq's minimum is 2.
     db_statement_timeout_ms: int = Field(default=5000, ge=100, le=60_000)
     db_lock_timeout_ms: int = Field(default=2000, ge=100, le=60_000)
+
+    # Worker timing (Phase 2A). Short values exist so tests need no long waits.
+    worker_lease_seconds: int = Field(default=30, ge=1, le=300)
+    worker_renew_interval_seconds: float = Field(default=5, gt=0, le=60)
+    worker_poll_min_seconds: float = Field(default=0.5, gt=0, le=10)
+    worker_poll_max_seconds: float = Field(default=2, gt=0, le=60)
+    worker_control_statement_timeout_ms: int = Field(default=4000, ge=100, le=60_000)
+    worker_control_join_timeout_seconds: float = Field(default=15, gt=0, le=120)
+
+    @model_validator(mode="after")
+    def check_worker_timing(self) -> "Settings":
+        if self.worker_renew_interval_seconds >= self.worker_lease_seconds:
+            raise ValueError("worker_renew_interval_seconds must be below worker_lease_seconds")
+        if self.worker_poll_min_seconds > self.worker_poll_max_seconds:
+            raise ValueError("worker_poll_min_seconds must not exceed worker_poll_max_seconds")
+        return self
 
     @field_validator("log_level", mode="before")
     @classmethod

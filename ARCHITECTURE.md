@@ -1,6 +1,6 @@
 # TaskForge architecture
 
-This describes the **design**. Implemented so far: health endpoints, configuration, logging, the schema and migration, and job submission and queries. **Nothing executes jobs**: claiming, leases, retries and authentication are not implemented.
+This describes the **design**. Implemented so far: health endpoints, configuration, logging, the schema and migration, job submission and queries, and a worker that claims, runs and records jobs. **Not implemented:** recovery of abandoned jobs, the watchdog, heartbeat supervision and authentication.
 
 Acceptance and implementation are separate. The decisions in [docs/adr/](docs/adr/) are **Accepted**. Values and items marked *proposed* still await approval.
 
@@ -28,7 +28,7 @@ Current layout: `taskforge/main.py`, `taskforge/core/`, `tests/unit/`. Intended 
 | `POST /api/v1/jobs` | Implemented |
 | `GET /api/v1/jobs`, `GET /api/v1/jobs/{id}` | Implemented |
 | `GET /api/v1/jobs/{id}/attempts`, `GET /api/v1/jobs/{id}/events` | Implemented (attempts stay empty until 2A) |
-| `GET /api/v1/workers` | Planned (2A) |
+| `GET /api/v1/workers` | Planned (2B) |
 | `GET /api/v1/metrics` | Planned (3B) |
 
 ## Job API contract
@@ -50,16 +50,16 @@ The raw body is limited to 128 KiB. Unknown fields, coerced types, duplicate key
 
 A new job returns **202** (`QUEUED`, zero attempts) with `Location`; a replay returns **200** with `idempotent_replay: true` and the job's current status. The job and its `SUBMITTED` event commit together before any response.
 
-**Tasks.** Each must be listed in `TASKFORGE_ENABLED_TASKS` (none by default). Runtime limits are 60 s each, capped at 120 s by the server; execution behaviour is a contract for Phase 2A.
+**Tasks.** Each must be listed in `TASKFORGE_ENABLED_TASKS` (none by default), by the API and by every worker. Runtime limits are 60 s each, capped at 120 s by the server.
 
-| Task | Payload | Execution contract |
+| Task | Payload | Result (JSON object) |
 |---|---|---|
-| `text.sha256` | `text` up to 50,000 characters | SHA-256 hex of the UTF-8 text |
-| `text.word_count` | same | Count of whitespace-separated words |
-| `math.sum` | `values`: 1 to 1,000 numbers within ±1e12 | Sum |
-| `demo.sleep` | `seconds`: 0 to 30 | Sleep, then succeed |
-| `demo.fail_until_attempt` | `succeed_on_attempt`: 1 to 10 | Retryable failure before that attempt |
-| `demo.permanent_failure` | empty object | Permanent failure |
+| `text.sha256` | `text` up to 50,000 characters | `{"sha256": hex digest of the UTF-8 text}` |
+| `text.word_count` | same | `{"words": n}`, splitting on any Unicode whitespace |
+| `math.sum` | `values`: 1 to 1,000 numbers within ±1e12 | `{"sum": x}`: exact for integers, `fsum` for floats |
+| `demo.sleep` | `seconds`: 0 to 30 | `{"slept_seconds": s}`; stops early when cancelled |
+| `demo.fail_until_attempt` | `succeed_on_attempt`: 1 to 10 | Retryable error before that attempt, then `{"attempt": n}` |
+| `demo.permanent_failure` | empty object | Permanent error |
 
 **Queries.** All take `limit` (1 to 100, default 20) and `offset` (0 to 10,000) and return `{items, limit, offset, has_more}`. The job list filters by `status`, `task_type` and `priority`, newest first with ID as tiebreaker; attempts are ordered by number, events by ID. Unknown parameters are rejected. Offset pages can repeat or skip rows while jobs are being inserted. Only the single-job view returns the payload; lease tokens and fingerprints are never returned.
 
@@ -78,6 +78,39 @@ A new job returns **202** (`QUEUED`, zero attempts) with `Location`; a replay re
 | 503 | `database_not_configured`, `database_unavailable`, `project_not_configured`, `submission_outcome_unknown` |
 
 `submission_outcome_unknown` means the commit was not acknowledged. The server never retries it. Retry with the same key; without a key, check the list first.
+
+## Worker (Phase 2A)
+
+`python -m taskforge.worker --name worker-1 [--once | --exit-when-idle]` runs one process: one execution thread (claim, handler, finish), plus one short-lived control thread per attempt that renews the lease. Each has its own single-connection pool; threads share only events. The worker needs PostgreSQL, not the API. It runs only when the environment is `local` or `test`, needs `TASKFORGE_ENABLED_TASKS`, and refuses to start if the schema revision is not the one it expects.
+
+- `--once`: one claim-and-execute cycle, then exit. `--exit-when-idle`: run until nothing is eligible *right now* (retry-waiting jobs not yet due are left). Neither: run until stopped.
+- Every start generates a new worker ID and registers it (`ACTIVE`). A clean stop records `DRAINING`, then `STOPPED`; a crash leaves the row `ACTIVE`.
+- Idle polling doubles from 0.5 s to 2 s and resets after work. Database errors back off from 1 s to 30 s and are interruptible.
+
+**Claim** (one READ COMMITTED transaction): `SELECT` the best job with `status IN (QUEUED, RETRY_WAIT)`, `available_at <= now()`, `attempt_count < max_attempts` and a task type this worker runs, ordered by priority, `available_at`, `created_at`, `id`, with `FOR UPDATE SKIP LOCKED LIMIT 1`. In the same transaction it reads the database clock once and sets RUNNING, the incremented attempt count, worker, a fresh lease token, `attempt_deadline_at = t + runtime`, `lease_expires_at = t + min(30 s, runtime)`, inserts the open attempt and a `CLAIMED` event, and commits. Only then does the handler run. A failed COMMIT raises `ClaimOutcomeUnknown`: the handler does not run and the claim is not repeated; if it did commit, the job is abandoned until Phase 2C. Jobs whose task type a worker does not run stay untouched, even if that worker's configuration changed after submission; many such jobs at the head of the queue slow claims.
+
+**Renew** (control thread, every 5 s): lock the job row, then in a later statement require RUNNING, the worker, the lease token, an unexpired lease and deadline; set the lease to `LEAST(now + 30 s, attempt_deadline_at)` and update the worker heartbeat. If ownership is rejected, the handler's cancel event is set and its result is discarded. Transient errors are logged and retried next tick.
+
+**Control thread lifecycle.** The thread keeps renewing while the outcome is recorded, so retries of that transaction do not lose ownership. Once recording starts, a renewal rejected because the job was just finished is not reported as a loss. After recording, the worker stops the thread and waits up to `TASKFORGE_WORKER_CONTROL_JOIN_TIMEOUT_SECONDS` (15 s). If it is still alive, the worker logs the stall, raises `ControlThreadStalled`, starts no further job, and exits with status 1 without recording a clean stop (the worker row stays `ACTIVE`). An outcome already recorded stands, because recording is guarded by the database; an outcome whose recording was blocked is discarded and the job is abandoned like any other lost attempt. A Python thread cannot be killed, so ending the process is the only remedy; the watchdog and recovery arrive in Phase 2C.
+
+**Finish** (one transaction): lock the job row, then lock the open attempt (it must match the claim's job, worker and attempt number), and only then read the clock and require the ownership conditions. Either lock may wait, and ownership can end during either wait, so time is judged after both are held. Then update the job, close the attempt (database timestamps, non-negative duration), clear all four ownership fields, and insert the event. If ownership is lost nothing changes. Errors before COMMIT roll back and are retried up to three times; a failed COMMIT raises `FinalizationOutcomeUnknown` and is not retried. The handler is never re-run because recording failed.
+
+| Handler result | Job | Attempt outcome | Event |
+|---|---|---|---|
+| Success (object, finite, at most 64 KiB) | SUCCEEDED | SUCCEEDED | `SUCCEEDED` |
+| `RetryableTaskError`, attempts remain | RETRY_WAIT, `available_at = now + delay` | RETRYABLE_ERROR | `RETRY_SCHEDULED` |
+| `RetryableTaskError`, none remain | DEAD_LETTER | RETRYABLE_ERROR | `DEAD_LETTERED` (`retries_exhausted`) |
+| `PermanentTaskError` | DEAD_LETTER | PERMANENT_ERROR | `DEAD_LETTERED` (`permanent_error`) |
+| Stored payload invalid; result invalid or too large | DEAD_LETTER | PERMANENT_ERROR | `DEAD_LETTERED` |
+| Any other exception | as retryable, error text is the class name only | RETRYABLE_ERROR | as above |
+| Stopped by a forced shutdown | as retryable, "Cancelled by worker shutdown" | RETRYABLE_ERROR | as above |
+| Ownership lost | unchanged (abandoned) | unchanged | none |
+
+Delay after failed attempt n: uniform in [50%, 100%] of `min(60 s, 2 s * 2^(n-1))` (`taskforge/jobs/retry.py`). A job that has been attempted never returns to QUEUED.
+
+**Shutdown.** First SIGINT or SIGTERM (Ctrl+C or Ctrl+Break on Windows): stop claiming, let the current handler finish (bounded by its deadline), record it, mark `DRAINING` then `STOPPED`. Second signal: ask the handler to stop; the attempt is recorded as a retryable "Cancelled by worker shutdown", which uses up one attempt. A handler that ignores cancellation cannot be stopped until the Phase 2C watchdog exists.
+
+**Phase 2A limits.** An abandoned RUNNING job (killed worker, lost lease, uncertain claim) stays RUNNING; nothing recovers it before 2C. A database *deadline* only revokes ownership; it does not stop a hung process. Heartbeats are written only while an attempt runs. Delivery is at-least-once and duplicates are possible after 2C; one healthy run without duplicates proves nothing about exactly-once.
 
 ## Job lifecycle
 
@@ -205,6 +238,8 @@ Priority is best-effort: SKIP LOCKED passes over locked rows, and a steady strea
 If the connection drops during COMMIT and the worker cannot tell whether it claimed, it does not run the job; the lease expires and recovery handles it, costing one attempt.
 
 ## Worker execution and recovery
+
+Settings and the renewal and finalization rules below are implemented (2A). Heartbeat supervision is Phase 2B; recovery and the watchdog are Phase 2C.
 
 | Setting (initial) | Value |
 |---|---|

@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from taskforge.core.config import Settings
 from taskforge.core.logging import configure_logging
-from taskforge.db.dev_project import DEV_PROJECT_ID, ensure_dev_project
+from taskforge.db.dev_project import DEV_PROJECT_ID
 from taskforge.db.engine import create_database_engine
 from taskforge.db.models import Job, JobEvent, Project
 from taskforge.jobs.errors import RequestRejected
@@ -28,28 +28,10 @@ from taskforge.main import create_app
 
 from ..client import BASE_URL, get, request
 from . import factories
+from .conftest import empty_tables, wait_until_blocked
 
 SECRET = "PAYLOAD-MARKER"
 BODY = {"task_type": "text.sha256", "payload": {"text": SECRET}}
-
-
-def empty_tables(engine: Engine) -> None:
-    # Destructive: `engine` has already verified that this database is disposable.
-    with engine.begin() as connection:
-        connection.execute(
-            text("TRUNCATE projects, workers, jobs, job_attempts, job_events CASCADE")
-        )
-
-
-@pytest.fixture
-def database(engine: Engine) -> Iterator[sessionmaker[Session]]:
-    """Committed data with the development project; emptied afterwards."""
-    empty_tables(engine)
-    ensure_dev_project(engine)
-    try:
-        yield sessionmaker(engine, expire_on_commit=False)
-    finally:
-        empty_tables(engine)
 
 
 @pytest.fixture
@@ -248,19 +230,6 @@ def test_backend_killed_before_commit_saves_nothing(
     # The server cannot know that nothing was saved, so it says the outcome is unknown.
     assert error_code(response) == (503, "submission_outcome_unknown")
     assert (count(database, Job), count(database, JobEvent)) == (0, 0)
-
-
-def wait_until_blocked(engine: Engine) -> None:
-    query = text(
-        "SELECT count(*) FROM pg_stat_activity "
-        "WHERE datname = current_database() AND wait_event_type = 'Lock'"
-    )
-    for _ in range(500):
-        with engine.connect() as connection:
-            if connection.execute(query).scalar_one():
-                return
-        threading.Event().wait(0.02)
-    pytest.fail("the competing insert never blocked")
 
 
 @pytest.mark.parametrize("first_commits", [True, False])
