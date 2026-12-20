@@ -1,6 +1,6 @@
 # Engineering instructions (canonical)
 
-Before implementing any phase, read `PROJECT_STATE.md`, `ARCHITECTURE.md` and the relevant records in `docs/adr/`.
+Before implementing any phase, read `HANDOFF.md` (including pause/resume status), `PROJECT_STATE.md`, `ARCHITECTURE.md` and the relevant records in `docs/adr/`. Reconcile the actual Git state with the last accepted checkpoint and pending candidates. Do not resume work from older instructions when the handoff records an owner pause.
 
 ## Roles
 ChatGPT implements and reviews in the project conversation. Claude Code or Codex may implement only if the owner explicitly switches agents. The project owner gives final approval. No work on the next phase starts without supervisor approval.
@@ -31,7 +31,7 @@ ChatGPT implements and reviews in the project conversation. Claude Code or Codex
 
 ## Completion
 1. Self-review: complexity, assumptions, security, leaks, errors, edge cases, dependencies, docs, scope.
-2. Update `PROJECT_STATE.md`, `CHANGELOG.md` and `docs/TEST_REPORT.md`.
+2. Update `HANDOFF.md`, `PROJECT_STATE.md`, `CHANGELOG.md` and `docs/TEST_REPORT.md`.
 3. Report changed files, commands, actual results and unresolved concerns.
 4. Explain key decisions, critical code paths, alternatives, limitations and interview concepts to the owner.
 5. Stop for review.
