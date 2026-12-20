@@ -6,8 +6,8 @@ renews the lease and persists DRAINING. The two threads share only events, never
 database session.
 
 Current limits: a worker that dies, loses ownership or has a claim acknowledged too
-late leaves its job RUNNING until a worker recovers its expired lease. A handler
-that ignores cancellation cannot be stopped (there is no watchdog yet).
+late leaves its job RUNNING until a worker recovers its expired lease. A separate
+watchdog requests cancellation at the deadline and terminates an uncooperative worker.
 """
 
 import logging
@@ -46,6 +46,7 @@ from taskforge.jobs.execution import (
 )
 from taskforge.jobs.recovery import recover_expired_jobs
 from taskforge.jobs.registry import TASKS
+from taskforge.worker.watchdog import AttemptWatchdog
 
 logger = logging.getLogger("taskforge.worker")
 
@@ -337,7 +338,8 @@ def process_one(ctx: WorkerContext) -> bool:
     claim = claim_next_job(ctx.sessions, ctx.id, ctx.task_types, ctx.settings.worker_lease_seconds)
     if claim is None:
         return False
-    if time.monotonic() >= ownership_window(ctx.settings, claim, claimed_at)[0]:
+    owned_until, deadline = ownership_window(ctx.settings, claim, claimed_at)
+    if time.monotonic() >= owned_until:
         # The commit was acknowledged after the confirmed window had passed, so ownership
         # cannot be vouched for. Nothing runs; the job waits for recovery like any lost attempt.
         logger.warning(
@@ -362,9 +364,19 @@ def process_one(ctx: WorkerContext) -> bool:
     )
     control.start()
     try:
-        outcome = run_handler(claim, cancel)
+        with AttemptWatchdog(
+            deadline, ctx.settings.worker_watchdog_grace_seconds, cancel
+        ) as watchdog:
+            # Startup/logging may consume the remaining execution window.
+            outcome = run_handler(claim, cancel) if time.monotonic() < deadline else None
         settling.set()
-        if lost.is_set():
+        if watchdog.expired:
+            # The local bound is conservative. Do not finalize even if the database
+            # would still accept the outcome; recovery alone closes the expired attempt.
+            logger.warning(
+                "execution deadline reached; outcome discarded", extra={"job_id": str(claim.job_id)}
+            )
+        elif lost.is_set():
             logger.warning("ownership lost; result discarded", extra={"job_id": str(claim.job_id)})
         else:
             if outcome is None:  # Cancelled by a forced shutdown while still the owner.

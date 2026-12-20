@@ -1,12 +1,12 @@
 # Project state
 
-**Status: PHASE_2C1_ACCEPTED** · Checkpoint review: 2026-12-20
+**Status: PHASE_2_ACCEPTED** · Checkpoint review: 2026-12-20
 
 ## Phase history
-Phases 0 to 2C.1 accepted for checkpoint. Phase 2A was verified on the owner's Windows laptop, committed as `dee6b40` and pushed.
+Phases 0 to 2C.2 accepted for checkpoint; Phase 2 is complete. Phase 2A was verified on the owner's Windows laptop, committed as `dee6b40` and pushed.
 
 ## Approved scope
-Phase 2B plus TF-009 to TF-012 and two Windows-specific test corrections; Phase 2B checkpoint `4b70162`, tag `phase-2b`, pushed and clean (owner screenshot). Phase 2C.1 implements expired-lease recovery only. Implementation and review now take place in the supervising ChatGPT conversation.
+Phase 2B plus TF-009 to TF-012 and two Windows-specific test corrections; Phase 2B checkpoint `4b70162`, tag `phase-2b`, pushed and clean (owner screenshot). Phase 2C.1 implements expired-lease recovery and was pushed as `826285d` with tag `phase-2c1` (owner screenshot). Phase 2C.2 implements the execution watchdog and is accepted on the owner's Windows evidence; checkpoint commit and push pending. Implementation and review now take place in the supervising ChatGPT conversation.
 
 ## Supervisor review of Phase 2B
 The supervisor accepted the architecture (idle-loop and control-thread heartbeats, at most two connections, independent heartbeat and renewal transactions, derived health, a read-only local worker API, OFFLINE as observation only) and required four corrections, now implemented: **TF-009** (a claim could start after shutdown was observed), **TF-010** (a failed `DRAINING` update was never retried), **TF-011** (the worker listing was not one consistent snapshot), **TF-012** (ownership bounds were not conservative enough around slow database calls). The supervisor verified the archive and patch but could not run the suites, the Linux runtime results below are the implementer's and the Windows results are the owner's.
@@ -16,6 +16,9 @@ Continuous worker heartbeats (idle loop plus control thread); derived worker hea
 
 ## Phase 2C.1 implementation
 Bounded recovery in the regular worker loop; transactional attempt closure, ownership clearing, retry/dead-letter and history events. No heartbeat-based recovery, new dependencies, migration or new threads. Added PostgreSQL regression scenarios and a unit backoff check; owner Windows verification completed.
+
+## Phase 2C.2 implementation
+One short-lived watchdog thread per handler uses the pre-claim monotonic deadline. At the deadline it requests cancellation; an uncooperative handler causes process exit 124 after a configurable grace (default 2 s, greater than zero and at most 10 s). No blocking I/O in the watchdog. Disarming and hard exit are serialized, and the timer is joined before outcome finalization. Late handler outcomes are discarded and the database recovery path closes expired attempts. No new task type, dependency, database connection or migration.
 
 ## Verification
 **Owner, Windows 10 build 19045 (reported, not reproduced here), Phase 2A at `dee6b40`:** Python 3.12.10, PostgreSQL 17.12; lock check (35 packages), Ruff lint and format (65 files) passed; worker unit module 22 passed; full unit suite 212 passed (219.78 s); integration 129 passed, 1 skipped (POSIX SIGTERM test) in 93.01 s; 341 passing in total. Live runs: `math.sum` [10,20,30,40] gave 100 in one attempt (63 ms); a retryable job succeeded on attempt 3 across two workers (delays 1.998 s and 2.952 s); a permanent failure dead-lettered after one attempt; a 30 s `demo.sleep` completed in about 30.10 s with exit code 0; readiness returned 200. These are not benchmarks. The Ctrl+C keypress and the final persisted worker state were not observed; remote GitHub Actions, Docker, forced cancellation on Windows and a manual HTTP 200 idempotent replay remain unverified.
@@ -28,15 +31,19 @@ Bounded recovery in the regular worker loop; transactional attempt closure, owne
 
 **Owner, Windows 10 build 19045, Phase 2C.1 (2026-12-20):** Ruff lint and format (72 files), diff whitespace and 249 unit tests passed (76.04 s). Initial full integration run: 184 passed, 1 failed, 2 skipped; renewable-lease test discarded its result after ownership loss. Three isolated reruns passed (6.96, 4.69, 4.91 s). Final full integration run: 185 passed, 2 POSIX skips (175.52 s). Total final automated passes: 434. Live forced process-tree termination during attempt 1: job remained RUNNING, then recovery closed the attempt as LEASE_EXPIRED, scheduled a retry (1.118 s), and a different worker succeeded on attempt 2 (30.058 s). See [docs/TEST_REPORT.md](docs/TEST_REPORT.md). These are verification runs, not benchmarks.
 
+**Implementer, Phase 2C.2 sandbox:** standalone standard-library watchdog checks passed: 30 normal disarm cycles, cooperative cancellation, exception cleanup and three child-process hard exits (124). Python compilation, offline lock check and diff whitespace passed. Full locked install and PostgreSQL execution blocked by unavailable dependencies/server; Ruff and pytest not run. See test report.
+
+**Owner, Windows 10 build 19045, Phase 2C.2 (2026-12-20):** Ruff lint and format (74 files) and diff whitespace passed. Initial watchdog unit run: 4 passed, 1 failed because the isolated child could not import the package. A test-only fix explicitly supplies the repository import path while retaining the temporary working directory. After correction, 5 watchdog unit tests passed (2.47 s); full unit suite 256 passed (98.54 s); targeted PostgreSQL watchdog/deadline cases 3 passed (44.29 s); full PostgreSQL integration suite 188 passed, 2 POSIX-signal skips (211.82 s). Total final automated passes: 444. The integration tests exercised cooperative deadline cancellation, hard worker exit and recovery with retry and with an exhausted attempt budget. No additional manual crash trial is claimed. See [docs/TEST_REPORT.md](docs/TEST_REPORT.md).
+
 ## Unverified
-- Exact Ctrl+C keypress count, retest worker's persisted STOPPED state/exit code, forced cancellation, and reliable 30 s shutdown under local load.
+- Exact Ctrl+C keypress count, retest worker's persisted STOPPED state/exit code, manual second-signal cancellation, and reliable 30 s shutdown under local load.
 - Remote CI; Docker Compose.
-- Independent sandbox runtime reproduction is unavailable; watchdog execution is not implemented.
+- Independent sandbox locked-runtime and PostgreSQL verification for Phase 2C.2 remains unavailable.
 
 ## Known limitations
 - Intermittent loss of confirmed ownership in the short-lease regression test; the final full run and three targeted reruns passed, but the root cause is unresolved. Keep fencing intact and investigate recurrence.
 - Recovery runs between attempts, not while all workers are busy. OFFLINE remains observation only. Slow batches can delay idle heartbeats; malformed historical data may require operator intervention.
-- **No watchdog:** a hung handler cannot be stopped; deadlines revoke database ownership only.
+- The watchdog only supervises handler execution (including validation). It cannot run if the process or GIL is frozen; claim/finalization network stalls are not bounded by this timer. Worker relaunch is external (manual locally; deployment restart policy later).
 - A heartbeat shows recent responsiveness of the worker loop or control thread, not that a handler is healthy.
 - Timeouts bound normal failures, not every network stall.
 - A worker that dies stays `ACTIVE`. The workers table has no retention, so it grows with each process start.
@@ -47,16 +54,16 @@ Bounded recovery in the regular worker loop; transactional attempt closure, owne
 - No claim is started once shutdown has been observed (loop and `--once`); a claim already in flight is run and recorded, because a signal cannot be atomic with a transaction.
 - `DRAINING` is retried at the heartbeat interval until persisted; a failure does not disable heartbeats or renewals, although a blocking call on the shared control thread can delay them.
 - The worker listing is one read-only REPEATABLE READ snapshot (this connection only).
-- A claim acknowledged after its conservative ownership window is not run (the job is abandoned until an expired-lease recovery pass). Conservative means a result PostgreSQL would still accept can be discarded; stalled calls are not interrupted (watchdog is Phase 2C).
+- A claim acknowledged after its conservative ownership window is not run (the job is abandoned until an expired-lease recovery pass). Conservative means a result PostgreSQL would still accept can be discarded; stalled database claims/finalization calls are not interrupted by the handler watchdog.
 
 ## Decisions for review
-Heartbeats come from the idle loop and the per-attempt control thread (not one persistent thread), so no extra thread or connection exists; lease renewal no longer writes heartbeats; health uses "at least the threshold is OFFLINE"; the worker endpoint reports `current_job_lease_valid` beside `current_job_id`; startup rejects timing combinations (threshold below twice the heartbeat, polling slower than heartbeats, control timeouts not below the threshold and join timeout); retry backoff is capped at the heartbeat interval; no schema or dependency change.
+Heartbeats come from the idle loop and the per-attempt control thread (not one persistent heartbeat thread), so heartbeats require no additional thread or connection; lease renewal no longer writes heartbeats; health uses "at least the threshold is OFFLINE"; the worker endpoint reports `current_job_lease_valid` beside `current_job_id`; startup rejects timing combinations (threshold below twice the heartbeat, polling slower than heartbeats, control timeouts not below the threshold and join timeout); retry backoff is capped at the heartbeat interval; no schema or dependency change.
 
 ## Key files
 `taskforge/worker/runner.py`, `taskforge/jobs/workers.py`, `taskforge/api/workers.py`, `taskforge/jobs/execution.py`, `tests/integration/test_worker_health.py`, `tests/unit/test_supervision.py`, `ARCHITECTURE.md`
 
 ## Next proposed task
-Phase 2C.2: execution watchdog and hung-handler termination, after the owner commits and pushes this checkpoint. Include longer live runs and fault injection; investigate recurring lease-confirmation delays without weakening fencing.
+After committing and pushing the accepted Phase 2C.2 checkpoint, begin Phase 3A authentication and abuse protection. Continue investigating recurring lease-confirmation delays without weakening fencing.
 
 ## Blockers
-Owner Git checkpoint and push pending. No watchdog yet.
+No Phase 2 acceptance blocker remains. Checkpoint commit/push pending; public exposure remains blocked on authentication, abuse protection and release verification.

@@ -67,3 +67,9 @@ No releases yet.
 - Recover expired leases in bounded passes from the regular worker loop, atomically closing the attempt and scheduling a retry or dead-lettering.
 - PostgreSQL recovery regression scenarios and a scheduling/backoff unit test.
 - Owner verification: 249 unit and 185 integration tests passed (2 POSIX skips); live process crash was recovered by another worker. One intermittent renewal test failure passed three targeted reruns and the final full suite; root cause remains unresolved.
+
+### Added (Phase 2C.2, verified on owner Windows)
+- Independent per-handler watchdog requests cancellation at the fixed execution deadline; exits process 124 if the handler does not return during the configurable grace period.
+- Disarm and join watchdog before finalization; reject late handler outcomes and leave durable crash recovery to the existing database transaction.
+- Test-only hung handler injection in isolated child processes, including recovery to retry and dead-letter.
+- Fixed watchdog subprocess test imports while preserving temporary-directory isolation. Windows verification: 256 unit passes, 188 PostgreSQL integration passes and 2 POSIX skips.

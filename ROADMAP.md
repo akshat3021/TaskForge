@@ -1,6 +1,6 @@
 # Roadmap
 
-Current: Phases 0 to 2C.1 accepted for checkpoint; 2C.2 watchdog next after the owner pushes the checkpoint. See PROJECT_STATE.md for the remaining runtime limitations.
+Current: Phases 0 to 2C.2 accepted for checkpoint; Phase 2 complete. Next: Phase 3A authentication and abuse protection. See PROJECT_STATE.md for the remaining runtime limitations.
 
 Each phase needs the previous one accepted by the supervisor. Acceptance always includes passing checks, updated documentation and honest reporting. Do not renumber without approval.
 

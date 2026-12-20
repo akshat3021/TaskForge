@@ -21,10 +21,12 @@ from sqlalchemy.orm import Session, sessionmaker
 from taskforge.core.config import Settings
 from taskforge.core.logging import configure_logging
 from taskforge.db.models import Job, JobAttempt, JobEvent, Worker
+from taskforge.jobs.recovery import recover_expired_jobs
 from taskforge.jobs.registry import TASKS
 from taskforge.jobs.workers import list_workers
-from taskforge.worker import runner
+from taskforge.worker import runner, watchdog
 from taskforge.worker.cli import main
+from taskforge.worker.watchdog import WATCHDOG_EXIT_CODE
 
 from .conftest import ROOT, TEST_URL
 from .workers import (
@@ -661,6 +663,7 @@ def test_the_control_thread_and_connections_are_released_after_every_attempt(
             assert runner.process_one(ctx) is True
 
         assert control_threads() == []
+        assert not any(t.name == "attempt-watchdog" for t in threading.enumerate())
         assert all(engine.pool.checkedout() == 0 for engine in ctx.engines)
 
 
@@ -975,3 +978,105 @@ def test_a_claim_acknowledged_inside_its_window_runs_normally(
         runner.process_one(ctx)
 
     assert job_row(database, job_id).status == "SUCCEEDED"
+
+
+def test_cooperative_deadline_discards_result_and_recovery_closes_attempt(
+    settings: Settings, database: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    cancellations: list[bool] = []
+
+    def late_result(payload: Any, attempt: int, cancel: threading.Event) -> dict[str, int]:
+        cancellations.append(cancel.wait(20))
+        return {"sum": 999}  # Deliberately returns a result after cancellation.
+
+    exits: list[int] = []
+    monkeypatch.setattr(watchdog.os, "_exit", exits.append)
+
+    # The control thread does no work until released: the watchdog must cancel independently.
+    def blocked_control(
+        ctx: Any, claim: Any, cancel: Any, lost: Any, done: Any, settling: Any, claimed_at: Any
+    ) -> None:
+        done.wait(30)
+
+    monkeypatch.setattr(runner, "keep_lease", blocked_control)
+    monkeypatch.setitem(
+        TASKS,
+        "math.sum",
+        dataclasses.replace(TASKS["math.sum"], max_runtime_seconds=8, handler=late_result),
+    )
+    job_id = add_job(database, max_attempts=1)
+    # Lease reaches the database deadline, rather than expiring from a shorter lease.
+    long_lease = settings.model_copy(
+        update={"worker_lease_seconds": 30, "worker_watchdog_grace_seconds": 10}
+    )
+    with open_worker(long_lease) as ctx:
+        assert runner.process_one(ctx)
+        assert not any(t.name == "attempt-watchdog" for t in threading.enumerate())
+    assert cancellations == [True]
+    assert exits == []
+    before = job_row(database, job_id)
+    assert (before.status, before.result) == ("RUNNING", None)
+    assert attempts_of(database, job_id)[0].finished_at is None
+    wait_for(lambda: database_time(database) >= before.attempt_deadline_at, timeout=20)
+    assert recover_expired_jobs(database, 10) == 1
+    assert job_row(database, job_id).status == "DEAD_LETTER"
+    assert attempts_of(database, job_id)[0].outcome == "DEADLINE_EXCEEDED"
+
+
+@pytest.mark.parametrize("max_attempts", [1, 2])
+def test_watchdog_kills_hung_worker_and_another_worker_recovers(
+    database: sessionmaker[Session], spawn: Any, max_attempts: int
+) -> None:
+    job_id = add_job(database, max_attempts=max_attempts)
+    # Fault injection is confined to this child interpreter; no public hung task exists.
+    script = """
+import dataclasses
+import threading
+from taskforge.jobs.registry import TASKS
+from taskforge.worker.cli import main
+
+def hang(payload, attempt, cancel):
+    threading.Event().wait(120)  # Ignores cancellation; releases the GIL.
+
+TASKS["math.sum"] = dataclasses.replace(
+    TASKS["math.sum"], max_runtime_seconds=8, handler=hang
+)
+raise SystemExit(main(["--name", "watchdog-victim", "--once"]))
+"""
+    registry: list[subprocess.Popen[str]] = []
+    try:
+        victim = launch(
+            [sys.executable, "-c", script],
+            registry,
+            worker_env({"TASKFORGE_WORKER_WATCHDOG_GRACE_SECONDS": "1"}),
+        )
+        output = victim.communicate(timeout=60)[0]
+        assert victim.returncode == WATCHDOG_EXIT_CODE, output
+    finally:
+        kill_leftovers(registry)
+
+    before = job_row(database, job_id)
+    assert (before.status, before.attempt_count, before.result) == ("RUNNING", 1, None)
+    first = attempts_of(database, job_id)[0]
+    assert first.finished_at is None
+    with database() as session:
+        assert session.get_one(Worker, first.worker_id).shutdown_state == "ACTIVE"
+
+    spawn("--name", "watchdog-survivor")
+    terminal = "SUCCEEDED" if max_attempts == 2 else "DEAD_LETTER"
+    wait_for(lambda: job_row(database, job_id).status == terminal, timeout=90)
+    attempts = attempts_of(database, job_id)
+    assert attempts[0].outcome == "DEADLINE_EXCEEDED"
+    assert len(attempts) == max_attempts
+    if max_attempts == 2:
+        assert attempts[1].outcome == "SUCCEEDED"
+        assert attempts[1].worker_id != attempts[0].worker_id
+        assert job_row(database, job_id).result == {"sum": 100}
+        assert [e.event_type for e in events_of(database, job_id)] == [
+            "CLAIMED",
+            "RETRY_SCHEDULED",
+            "CLAIMED",
+            "SUCCEEDED",
+        ]
+    else:
+        assert [e.event_type for e in events_of(database, job_id)] == ["CLAIMED", "DEAD_LETTERED"]

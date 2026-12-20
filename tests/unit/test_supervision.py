@@ -108,6 +108,8 @@ def raise_unavailable(_: int) -> bool:
         {"worker_control_join_timeout_seconds": 3},  # Below the control statement and lock waits.
         {"worker_heartbeat_interval_seconds": 0},
         {"worker_offline_threshold_seconds": 601},
+        {"worker_watchdog_grace_seconds": 0},
+        {"worker_watchdog_grace_seconds": 11},
     ],
 )
 def test_contradictory_or_unsafe_timing_is_rejected(overrides: dict[str, Any]) -> None:
@@ -118,6 +120,7 @@ def test_contradictory_or_unsafe_timing_is_rejected(overrides: dict[str, Any]) -
 def test_the_documented_defaults_are_coherent() -> None:
     config = Settings()
 
+    assert config.worker_watchdog_grace_seconds == 2
     assert (config.worker_heartbeat_interval_seconds, config.worker_offline_threshold_seconds) == (
         5,
         15,

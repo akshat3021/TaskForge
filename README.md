@@ -2,14 +2,14 @@
 
 A background job processing engine on PostgreSQL, built to study concurrency control, crash recovery and reliable delivery.
 
-**Status: Phase 2C.1 (expired-lease recovery), accepted on Windows. Watchdog implementation is next.** See [PROJECT_STATE.md](PROJECT_STATE.md).
+**Status: Phase 2 complete (worker execution, supervision and recovery), verified on owner Windows. Phase 3A is next.** See [PROJECT_STATE.md](PROJECT_STATE.md).
 
 | Implemented | Planned (not built) |
 |---|---|
 | Job submission, idempotency, queries | API key authentication |
-| Workers: claim, run, lease renewal, retries, dead-letter | Watchdog (2C.2) |
+| Workers: claim, run, lease renewal, retries, dead-letter | Deployment restart policy |
 | Worker heartbeats and `GET /api/v1/workers` health | Metrics |
-| Expired-lease recovery | Monitoring dashboard |
+| Expired-lease recovery; handler watchdog | Monitoring dashboard |
 | Validated configuration, JSON logging | API keys, quotas, rate limits |
 | Unit and PostgreSQL integration tests, CI definition | Monitoring dashboard and benchmarks |
 
@@ -153,7 +153,7 @@ Invoke-RestMethod "http://127.0.0.1:8000/api/v1/workers?health=OFFLINE"
 
 OFFLINE only means the heartbeat is old. The worker may still hold an unexpired lease, and recovery only occurs after the lease expires. A killed worker stays `ACTIVE` (never `STOPPED`).
 
-A job whose task type is not in a worker's `TASKFORGE_ENABLED_TASKS` stays queued. An abandoned attempt stays `RUNNING` until its lease expires and a regular worker executes a recovery pass. It is then retried with backoff or dead-lettered if the attempt budget is exhausted. Recovery runs at startup and between attempts every 5 s by default (up to 10 candidates per pass). It never revives a worker or guarantees exactly-once side effects. All-busy or stopped workers delay recovery; `--once` does not perform maintenance. The watchdog remains unimplemented.
+A job whose task type is not in a worker's `TASKFORGE_ENABLED_TASKS` stays queued. An abandoned attempt stays `RUNNING` until its lease expires and a regular worker executes a recovery pass. It is then retried with backoff or dead-lettered if the attempt budget is exhausted. Recovery runs at startup and between attempts every 5 s by default (up to 10 candidates per pass). It never revives a worker or guarantees exactly-once side effects. All-busy or stopped workers delay recovery; `--once` does not perform maintenance. At the server-defined execution deadline a separate watchdog requests cancellation. If the handler ignores it for `TASKFORGE_WORKER_WATCHDOG_GRACE_SECONDS` (default 2 s, range greater than 0 through 10 s), the worker exits immediately with code 124; its row is not marked STOPPED. Recovery is handled by a regular worker, not the watchdog. A cooperative late return is discarded. Local operators restart crashed workers manually; an automatic restart policy belongs to deployment. The watchdog cannot run while the whole process is frozen and does not supervise claim/finalization network calls. It neither guarantees exactly-once execution nor makes arbitrary handlers safe.
 
 ## Documentation
 

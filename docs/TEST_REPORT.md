@@ -1,5 +1,45 @@
 # Test report
 
+## Phase 2C.2 checkpoint — owner Windows verification (2026-12-20)
+
+Owner-reported Windows 10 build 19045, Python 3.12.10, PostgreSQL 17.12. The following results are from the owner's machine, not independently reproduced in the implementation sandbox.
+
+| Check | Result |
+|---|---|
+| Ruff lint / format / diff whitespace | Passed; 74 Python files formatted |
+| Initial watchdog module | 4 passed, 1 failed (child package import) |
+| Corrected watchdog module | **5 passed**, 2.47 s |
+| Full unit suite | **256 passed**, 98.54 s |
+| Targeted integration watchdog/deadline cases | **3 passed**, 38 deselected, 44.29 s |
+| Full integration suite | **188 passed, 2 skipped**, 211.82 s |
+| Total final automated passes | **444**, 2 expected POSIX-signal skips |
+
+The initial failure was a test-harness import error: the child process ran from the isolated temporary working directory and could not import `taskforge`. The incremental subprocess-import fix explicitly passes the repository root to the child and inserts it into its import path. No worker behavior, timeout or assertion was weakened.
+
+The three targeted integration cases passed:
+- `test_cooperative_deadline_discards_result_and_recovery_closes_attempt`
+- `test_watchdog_kills_hung_worker_and_another_worker_recovers[1]`
+- `test_watchdog_kills_hung_worker_and_another_worker_recovers[2]`
+
+The cases exercise cooperative cancellation, hard exit (124) of an uncooperative worker, and recovery with and without attempts remaining on real PostgreSQL. Additional manual crash testing is not claimed; the Phase 2C.1 manual evidence remains below. Phase 2C.2 is accepted on this evidence. The previously observed intermittent short-lease failure remains a known unresolved issue. Remote CI, Docker and independent sandbox locked-runtime execution remain unverified.
+
+
+## Phase 2C.2 — execution watchdog implementation (2026-12-20)
+
+Baseline: owner checkpoint `826285d`, tag `phase-2c1` (screenshot); implementation uses the saved checkpoint archive, not a private GitHub clone.
+
+| Check | Result |
+|---|---|
+| Standalone Python watchdog smoke checks | Passed: 30 early disarms, cooperative cancellation, exception cleanup, three actual child exits (124) |
+| Python compilation / offline lock check / diff whitespace | Passed |
+| Locked sync | Blocked: dependency cache incomplete and network restricted |
+| Ruff / pytest | NOT RUN: locked tools unavailable |
+| PostgreSQL integration, Windows, CI, Docker | NOT RUN |
+
+Added five watchdog unit tests, two invalid grace setting cases, and three real PostgreSQL integration cases: cancellation independent of the control thread, uncooperative worker hard exit with retry, and uncooperative worker hard exit with exhausted budget. Existing cleanup regression now also checks watchdog thread termination. The fault-injected handler exists only in test child processes and is not publicly submitted. Expected totals are 256 unit and 190 integration collected (188 pass and two POSIX skips on Windows); these are not measured results. Run targeted watchdog tests, then all suites. Do not accept until actual Windows verification.
+
+The handler-only watchdog cannot bound a permanently frozen process or GIL, or a database claim/finalization stall; deployment restart policy is deferred. The previously observed intermittent short-lease failure remains unresolved.
+
 ## Phase 2C.1 checkpoint — owner Windows verification (2026-12-20)
 
 Owner-reported Windows 10, Python 3.12.10, PostgreSQL 17.12. The source was changed only for Ruff formatting and a shortened comment after the initial patch; no application logic or test assertions changed.
