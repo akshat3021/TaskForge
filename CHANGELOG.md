@@ -43,3 +43,22 @@ No releases yet.
 - Fixed (TF-007): finalization now reads the clock after both the job and the attempt row locks are held, and requires the attempt to match the claim's worker and attempt number.
 - Fixed (TF-008): the worker verifies that the lease-control thread stopped; if not, it starts no further job and exits with status 1. Renewal continues while the outcome is recorded. Added `TASKFORGE_WORKER_CONTROL_JOIN_TIMEOUT_SECONDS`.
 - Tests: child worker processes are killed when a test ends or times out.
+
+### Phase 2B review fixes
+- Fixed (TF-009): no claim is started once shutdown has been observed, including the `--once` path; a claim already in flight completes.
+- Fixed (TF-010): a failed `DRAINING` update is retried at the heartbeat interval until persisted.
+- Fixed (TF-011): the worker listing reads its evaluation time, workers and jobs from one read-only REPEATABLE READ snapshot; multiple RUNNING rows per worker resolve deterministically.
+- Fixed (TF-012): a claim acknowledged after its ownership window is not run; a late renewal acknowledgement does not extend trust; renewals are scheduled sooner when the window runs short; timestamps are refreshed around blocking calls.
+- The first outage backoff respects short heartbeat intervals; ARCHITECTURE.md corrected (renewal no longer writes heartbeats; heartbeats are not limited to active execution).
+
+### Phase 2B
+- Workers heartbeat for their whole registered life (idle loop and control thread), independent of lease renewal; a STOPPED worker is never touched.
+- Worker health (ONLINE, OFFLINE, STOPPED) derived from heartbeat age; `GET /api/v1/workers` with filters and pagination.
+- Lease supervision: renewal rejection reasons, a conservative local ownership estimate, retry backoff capped at the heartbeat interval.
+- New settings `TASKFORGE_WORKER_HEARTBEAT_INTERVAL_SECONDS` and `TASKFORGE_WORKER_OFFLINE_THRESHOLD_SECONDS`, with startup validation of timing combinations.
+- Lease renewal no longer writes the worker's heartbeat.
+- Supervisor's deterministic Windows backoff test correction applied (tests only).
+
+### Phase 2B checkpoint (2026-12-20)
+- Tests: replaced a nanosecond timer assumption with a controlled clock; the crash test now captures its comparison snapshot after termination and checks all job fields while another worker polls.
+- Recorded the owner's Windows verification (424 passing tests, 2 platform skips) and manual smoke-test results, including the unconfirmed lease on a 30 s attempt. No production code changes in these two test fixes.

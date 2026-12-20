@@ -14,7 +14,7 @@ from sqlalchemy.exc import DBAPIError, OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
 from taskforge.core.config import Settings
-from taskforge.db.models import Job, JobAttempt, Worker
+from taskforge.db.models import Job, JobAttempt
 from taskforge.jobs.execution import (
     ClaimedAttempt,
     FinalizationOutcomeUnknown,
@@ -196,7 +196,7 @@ def test_an_expired_deadline_cannot_be_finalized_or_renewed(
     assert_untouched(database, claim_)
 
 
-def test_renewal_extends_the_lease_and_heartbeat_but_never_past_the_deadline(
+def test_renewal_extends_the_lease_but_never_past_the_deadline(
     claimed: tuple[ClaimedAttempt, Any], database: sessionmaker[Session]
 ) -> None:
     claim_, sessions = claimed
@@ -207,11 +207,6 @@ def test_renewal_extends_the_lease_and_heartbeat_but_never_past_the_deadline(
     job = job_row(database, claim_.job_id)
     assert job.lease_expires_at > before
     assert job.lease_expires_at <= job.attempt_deadline_at
-    with database() as session:
-        beat = session.scalars(
-            select(Worker.last_heartbeat_at).where(Worker.id == claim_.worker_id)
-        ).one()
-    assert beat >= job.updated_at - timedelta(seconds=1)
 
     # With the deadline closer than a full lease, the lease stops at the deadline.
     deadline = database_time(database) + timedelta(seconds=5)

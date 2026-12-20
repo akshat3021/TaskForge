@@ -92,6 +92,23 @@ def set_worker_state(
         session.execute(statement.values(last_heartbeat_at=func.clock_timestamp()))
 
 
+def record_heartbeat(sessions: sessionmaker[Session], worker_id: uuid.UUID) -> bool:
+    """Stamp the worker's heartbeat with database time.
+
+    A STOPPED worker is never touched, so a late heartbeat cannot revive it or move
+    its timestamp. Returns False in that case.
+    """
+    statement = (
+        update(Worker)
+        .where(Worker.id == worker_id, Worker.shutdown_state != "STOPPED")
+        .values(last_heartbeat_at=func.clock_timestamp())
+        .returning(Worker.id)
+        .execution_options(synchronize_session=False)
+    )
+    with sessions.begin() as session:
+        return session.execute(statement).scalar_one_or_none() is not None
+
+
 def claim_next_job(
     sessions: sessionmaker[Session],
     worker_id: uuid.UUID,
@@ -207,13 +224,37 @@ def renew_lease(sessions: sessionmaker[Session], claim: ClaimedAttempt, lease_se
         ).scalar_one_or_none()
         if renewed is None:
             return False
-        session.execute(
-            update(Worker)
-            .where(Worker.id == claim.worker_id)
-            .values(last_heartbeat_at=func.clock_timestamp())
-        )
-        session.commit()
+        session.commit()  # Heartbeats are separate: a heartbeat problem cannot fail a renewal.
         return True
+
+
+def ownership_state(sessions: sessionmaker[Session], claim: ClaimedAttempt) -> str:
+    """Why `claim` no longer owns its job. For diagnostics only; not an authority."""
+    query = select(
+        Job.status,
+        Job.worker_id,
+        Job.lease_token,
+        Job.lease_expires_at,
+        Job.attempt_deadline_at,
+        func.clock_timestamp(),
+    ).where(Job.id == claim.job_id)
+    try:
+        with sessions() as session:
+            row = session.execute(query).one_or_none()
+    except SQLAlchemyError:
+        return "unknown"
+    if row is None:
+        return "job_missing"
+    status, worker_id, token, lease_expires_at, deadline_at, now = row
+    if status != JobStatus.RUNNING:
+        return "job_finished"  # For example the outcome was just recorded.
+    if (worker_id, token) != (claim.worker_id, claim.lease_token):
+        return "owner_changed"
+    if deadline_at is not None and deadline_at <= now:
+        return "deadline_expired"
+    if lease_expires_at is not None and lease_expires_at <= now:
+        return "lease_expired"
+    return "unknown"
 
 
 def finish_attempt(

@@ -1,9 +1,12 @@
 import logging
 import os
+import time
 from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+
+from taskforge.worker import runner
 
 _LOGGERS = ("", "uvicorn", "uvicorn.error", "uvicorn.access")
 
@@ -28,3 +31,30 @@ def restore_logging() -> Iterator[None]:
         logger.handlers[:] = handlers
         logger.setLevel(level)
         logger.propagate = propagate
+
+
+class FakeTime:
+    """Stands in for the `time` module inside the worker runner.
+
+    `monotonic()` is the real clock plus an offset the test controls, so elapsed time
+    can be simulated exactly without waiting for it.
+    """
+
+    def __init__(self) -> None:
+        self.skew = 0.0
+
+    def monotonic(self) -> float:
+        return time.monotonic() + self.skew
+
+    def sleep(self, seconds: float) -> None:
+        time.sleep(seconds)
+
+    def advance(self, seconds: float) -> None:
+        self.skew += seconds
+
+
+@pytest.fixture
+def fake_clock(monkeypatch: pytest.MonkeyPatch) -> FakeTime:
+    clock = FakeTime()
+    monkeypatch.setattr(runner, "time", clock)
+    return clock

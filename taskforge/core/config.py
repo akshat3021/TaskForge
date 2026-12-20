@@ -49,6 +49,9 @@ class Settings(BaseSettings):
     worker_poll_max_seconds: float = Field(default=2, gt=0, le=60)
     worker_control_statement_timeout_ms: int = Field(default=4000, ge=100, le=60_000)
     worker_control_join_timeout_seconds: float = Field(default=15, gt=0, le=120)
+    worker_heartbeat_interval_seconds: float = Field(default=5, gt=0, le=60)
+    # A worker whose heartbeat is this old is reported OFFLINE (observation only).
+    worker_offline_threshold_seconds: float = Field(default=15, gt=0, le=600)
 
     @model_validator(mode="after")
     def check_worker_timing(self) -> "Settings":
@@ -56,6 +59,22 @@ class Settings(BaseSettings):
             raise ValueError("worker_renew_interval_seconds must be below worker_lease_seconds")
         if self.worker_poll_min_seconds > self.worker_poll_max_seconds:
             raise ValueError("worker_poll_min_seconds must not exceed worker_poll_max_seconds")
+        if self.worker_heartbeat_interval_seconds * 2 > self.worker_offline_threshold_seconds:
+            raise ValueError(
+                "worker_offline_threshold_seconds must be at least twice the heartbeat"
+            )
+        # Idle workers heartbeat between polls, so polling must not be slower than heartbeats.
+        if self.worker_poll_max_seconds > self.worker_heartbeat_interval_seconds:
+            raise ValueError("worker_poll_max_seconds must not exceed the heartbeat interval")
+        # One stuck control statement must neither make a live worker look offline nor
+        # be mistaken for a stalled control thread.
+        control_wait = (self.db_lock_timeout_ms + self.worker_control_statement_timeout_ms) / 1000
+        if control_wait >= self.worker_offline_threshold_seconds:
+            raise ValueError(
+                "control lock and statement timeouts must be below the offline threshold"
+            )
+        if control_wait >= self.worker_control_join_timeout_seconds:
+            raise ValueError("control lock and statement timeouts must be below the join timeout")
         return self
 
     @field_validator("log_level", mode="before")

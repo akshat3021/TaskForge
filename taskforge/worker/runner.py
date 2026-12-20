@@ -1,12 +1,13 @@
 """The worker loop: claim one job, run its handler, record the outcome.
 
-The main thread runs handlers and all job transactions. One short-lived control
-thread per attempt renews the lease on its own connection. The two threads share
-only events, never a database session.
+The main thread runs handlers and all job transactions, and heartbeats between polls.
+One short-lived control thread per attempt, on its own connection, heartbeats,
+renews the lease and persists DRAINING. The two threads share only events, never a
+database session.
 
-Phase 2A limits: a worker that dies, or loses ownership, leaves its job RUNNING
-until Phase 2C recovery exists, and a handler that ignores cancellation cannot be
-stopped (there is no watchdog yet).
+Current limits: a worker that dies, loses ownership or has a claim acknowledged too
+late leaves its job RUNNING until Phase 2C recovery exists, and a handler that
+ignores cancellation cannot be stopped (there is no watchdog yet).
 """
 
 import logging
@@ -36,6 +37,8 @@ from taskforge.jobs.execution import (
     Outcome,
     claim_next_job,
     finish_attempt,
+    ownership_state,
+    record_heartbeat,
     register_worker,
     renew_lease,
     set_worker_state,
@@ -183,19 +186,41 @@ def keep_lease(
     lost: threading.Event,
     done: threading.Event,
     settling: threading.Event,
+    claimed_at: float | None = None,
 ) -> None:
-    """Control thread: renew the lease, mark DRAINING on shutdown, relay forced cancel.
+    """Control thread for one attempt: heartbeat, renew the lease, relay shutdown.
 
-    Renewal keeps running while the outcome is being recorded, so retries of that
-    transaction do not lose ownership. Once `settling` is set, a rejected renewal
-    may simply mean the job was just finished, so it is not reported as a loss.
+    `claimed_at` is the monotonic time taken just before the claim began. Renewal keeps
+    running while the outcome is recorded, so retries of that transaction do not lose
+    ownership. Once `settling` is set, a rejected renewal may simply mean the job was
+    just finished, so it is not reported as a loss.
     """
     try:
-        _keep_lease(ctx, claim, cancel, lost, done, settling)
+        _keep_lease(ctx, claim, cancel, lost, done, settling, claimed_at)
     except Exception as error:  # Deliberate: an unprotected lease is worse than a stopped handler.
         logger.error("lease control failed", extra={"error_class": type(error).__name__})
         lost.set()
         cancel.set()
+
+
+def ownership_window(
+    settings: Settings, claim: ClaimedAttempt, claimed_at: float
+) -> tuple[float, float]:
+    """Local monotonic times: until when ownership is certain, and the earliest the deadline can be.
+
+    `claimed_at` was taken before the claim began, so the database acted no earlier and
+    both bounds can only be too early, never too late.
+    """
+    runtime = TASKS[claim.task_type].max_runtime_seconds
+    return claimed_at + min(settings.worker_lease_seconds, runtime), claimed_at + runtime
+
+
+def _next_renewal(now: float, owned_until: float, renew_every: float, floor: float) -> float:
+    """When to renew next: every interval, sooner if the certain window is running out."""
+    remaining = owned_until - now
+    if remaining <= 0:
+        return now + renew_every  # Nothing left to protect; do not retry in a tight loop.
+    return now + max(floor, min(renew_every, remaining / 2))
 
 
 def _keep_lease(
@@ -205,35 +230,68 @@ def _keep_lease(
     lost: threading.Event,
     done: threading.Event,
     settling: threading.Event,
+    claimed_at: float | None,
 ) -> None:
-    interval = ctx.settings.worker_renew_interval_seconds
-    next_renewal = time.monotonic() + interval
-    draining = False
-    while not done.wait(min(0.25, interval)):
-        if ctx.stop.is_set() and not draining:
-            draining = True
-            try:
+    settings = ctx.settings
+    renew_every = settings.worker_renew_interval_seconds
+    beat_every = settings.worker_heartbeat_interval_seconds
+    wake_every = min(0.25, renew_every, beat_every)
+    started = time.monotonic() if claimed_at is None else claimed_at
+    owned_until, local_deadline = ownership_window(settings, claim, started)
+    now = time.monotonic()
+    # The first heartbeat is due at once: the idle loop's last one may be a full interval old.
+    next_beat, next_drain = now, now
+    next_renewal = _next_renewal(now, owned_until, renew_every, wake_every)
+    renewing, drain_persisted = True, False
+    job = str(claim.job_id)
+    while not done.wait(wake_every):
+        now = time.monotonic()
+        if ctx.stop.is_set() and not drain_persisted and now >= next_drain:
+            try:  # Idempotent, and it never touches a STOPPED worker.
                 set_worker_state(ctx.control_sessions, ctx.id, "DRAINING")
+                drain_persisted = True
             except SQLAlchemyError as error:
                 _log_database_error("could not record draining state", error)
+                next_drain = time.monotonic() + beat_every  # Retry at a bounded pace.
         if ctx.force_cancel.is_set():
             cancel.set()
-        if time.monotonic() < next_renewal:
+        now = time.monotonic()  # Refreshed: the calls above may have blocked.
+        if now >= next_beat:  # Independent of renewal: it continues after ownership is lost.
+            next_beat = now + beat_every
+            beat(ctx, ctx.control_sessions)
+        if not renewing:
             continue
-        next_renewal = time.monotonic() + interval
-        try:
-            renewed = renew_lease(ctx.control_sessions, claim, ctx.settings.worker_lease_seconds)
-        except SQLAlchemyError as error:
-            # Transient: try again next tick. Finalization re-checks ownership anyway.
-            _log_database_error("lease renewal failed", error, job_id=str(claim.job_id))
-            continue
-        if not renewed:
-            if settling.is_set():
-                return  # finish_attempt reports whether the outcome was recorded.
+        now = time.monotonic()
+        if now >= next_renewal:
+            attempt_started = now  # Taken before the call, so a late answer cannot inflate it.
+            try:
+                renewed: bool | None = renew_lease(
+                    ctx.control_sessions, claim, settings.worker_lease_seconds
+                )
+            except SQLAlchemyError as error:
+                # Connectivity, not an ownership verdict. The commit may or may not have
+                # applied; ask again while ownership may still be valid.
+                _log_database_error("lease renewal failed", error, job_id=job)
+                renewed = None
+            now = time.monotonic()  # After the call: it may have taken long to be acknowledged.
+            if renewed is False:
+                renewing = False
+                if not settling.is_set():
+                    lost.set()
+                    cancel.set()
+                    reason = ownership_state(ctx.control_sessions, claim)
+                    logger.warning("lease rejected", extra={"job_id": job, "reason": reason})
+                continue
+            if renewed:
+                owned_until = min(attempt_started + settings.worker_lease_seconds, local_deadline)
+            next_renewal = _next_renewal(now, owned_until, renew_every, wake_every)
+        if not settling.is_set() and time.monotonic() >= owned_until:
+            # Renewals failed, or were acknowledged too late, to confirm ownership any longer.
+            # PostgreSQL stays the authority, but this attempt's result is no longer trusted.
+            renewing = False
             lost.set()
             cancel.set()
-            logger.warning("lease lost", extra={"job_id": str(claim.job_id)})
-            return
+            logger.warning("lease unconfirmed", extra={"job_id": job})
 
 
 def finalize(ctx: WorkerContext, claim: ClaimedAttempt, outcome: Outcome) -> None:
@@ -263,12 +321,29 @@ def finalize(ctx: WorkerContext, claim: ClaimedAttempt, outcome: Outcome) -> Non
 def process_one(ctx: WorkerContext) -> bool:
     """Claim and run at most one job. Returns whether a job was claimed.
 
+    Once shutdown has been requested no new claim is started. A signal cannot be made
+    atomic with a database transaction, so a claim that was already in flight when it
+    arrived is still run to completion and recorded.
+
     Raises ClaimOutcomeUnknown or SQLAlchemyError if claiming failed; the handler
     does not run in either case.
     """
+    if ctx.stop.is_set():
+        return (
+            False  # Shutdown was observed: do not start a claim. One already in flight completes.
+        )
+    claimed_at = time.monotonic()  # Before the claim, so local bounds are never optimistic.
     claim = claim_next_job(ctx.sessions, ctx.id, ctx.task_types, ctx.settings.worker_lease_seconds)
     if claim is None:
         return False
+    if time.monotonic() >= ownership_window(ctx.settings, claim, claimed_at)[0]:
+        # The commit was acknowledged after the confirmed window had passed, so ownership
+        # cannot be vouched for. Nothing runs; the job waits for Phase 2C like any lost attempt.
+        logger.warning(
+            "claim acknowledged after its ownership window; attempt abandoned",
+            extra={"job_id": str(claim.job_id)},
+        )
+        return True
     logger.info(
         "attempt started",
         extra={
@@ -280,7 +355,7 @@ def process_one(ctx: WorkerContext) -> bool:
     cancel, lost, done, settling = (threading.Event() for _ in range(4))
     control = threading.Thread(
         target=keep_lease,
-        args=(ctx, claim, cancel, lost, done, settling),
+        args=(ctx, claim, cancel, lost, done, settling, claimed_at),
         name="lease-control",
         daemon=True,
     )
@@ -305,12 +380,31 @@ def process_one(ctx: WorkerContext) -> bool:
     return True
 
 
+def beat(ctx: WorkerContext, sessions: sessionmaker[Session]) -> None:
+    """Record a heartbeat; a failure is logged and never treated as lost ownership."""
+    try:
+        record_heartbeat(sessions, ctx.id)
+    except SQLAlchemyError as error:
+        _log_database_error("heartbeat failed", error)
+
+
 def run_loop(ctx: WorkerContext, *, exit_when_idle: bool = False) -> None:
-    """Process jobs until shutdown, polling adaptively and backing off on database errors."""
+    """Process jobs until shutdown, polling adaptively and backing off on database errors.
+
+    The loop heartbeats between polls (while an attempt runs, its control thread does).
+    Backoff is capped at the heartbeat interval so a worker resumes heartbeating promptly
+    when the database returns.
+    """
     settings = ctx.settings
     poll = settings.worker_poll_min_seconds
-    backoff = _BACKOFF_START_SECONDS
+    backoff_max = min(_BACKOFF_MAX_SECONDS, settings.worker_heartbeat_interval_seconds)
+    backoff_start = min(_BACKOFF_START_SECONDS, backoff_max)
+    backoff = backoff_start
+    next_beat = time.monotonic() + settings.worker_heartbeat_interval_seconds
     while not ctx.stop.is_set():
+        if time.monotonic() >= next_beat:
+            next_beat = time.monotonic() + settings.worker_heartbeat_interval_seconds
+            beat(ctx, ctx.sessions)
         try:
             worked = process_one(ctx)
         except SQLAlchemyError as error:
@@ -318,7 +412,7 @@ def run_loop(ctx: WorkerContext, *, exit_when_idle: bool = False) -> None:
         except ClaimOutcomeUnknown:  # The job may be RUNNING and abandoned (Phase 2C recovers it).
             logger.error("claim outcome unknown")
         else:
-            backoff = _BACKOFF_START_SECONDS
+            backoff = backoff_start
             if worked:
                 poll = settings.worker_poll_min_seconds
                 continue
@@ -328,4 +422,4 @@ def run_loop(ctx: WorkerContext, *, exit_when_idle: bool = False) -> None:
             poll = min(poll * 2, settings.worker_poll_max_seconds)
             continue
         sleep_unless(ctx.stop, backoff)
-        backoff = min(backoff * 2, _BACKOFF_MAX_SECONDS)
+        backoff = min(backoff * 2, backoff_max)

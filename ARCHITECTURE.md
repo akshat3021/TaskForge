@@ -28,7 +28,7 @@ Current layout: `taskforge/main.py`, `taskforge/core/`, `tests/unit/`. Intended 
 | `POST /api/v1/jobs` | Implemented |
 | `GET /api/v1/jobs`, `GET /api/v1/jobs/{id}` | Implemented |
 | `GET /api/v1/jobs/{id}/attempts`, `GET /api/v1/jobs/{id}/events` | Implemented (attempts stay empty until 2A) |
-| `GET /api/v1/workers` | Planned (2B) |
+| `GET /api/v1/workers` | Implemented (2B): heartbeat-derived health, read-only |
 | `GET /api/v1/metrics` | Planned (3B) |
 
 ## Job API contract
@@ -89,7 +89,7 @@ A new job returns **202** (`QUEUED`, zero attempts) with `Location`; a replay re
 
 **Claim** (one READ COMMITTED transaction): `SELECT` the best job with `status IN (QUEUED, RETRY_WAIT)`, `available_at <= now()`, `attempt_count < max_attempts` and a task type this worker runs, ordered by priority, `available_at`, `created_at`, `id`, with `FOR UPDATE SKIP LOCKED LIMIT 1`. In the same transaction it reads the database clock once and sets RUNNING, the incremented attempt count, worker, a fresh lease token, `attempt_deadline_at = t + runtime`, `lease_expires_at = t + min(30 s, runtime)`, inserts the open attempt and a `CLAIMED` event, and commits. Only then does the handler run. A failed COMMIT raises `ClaimOutcomeUnknown`: the handler does not run and the claim is not repeated; if it did commit, the job is abandoned until Phase 2C. Jobs whose task type a worker does not run stay untouched, even if that worker's configuration changed after submission; many such jobs at the head of the queue slow claims.
 
-**Renew** (control thread, every 5 s): lock the job row, then in a later statement require RUNNING, the worker, the lease token, an unexpired lease and deadline; set the lease to `LEAST(now + 30 s, attempt_deadline_at)` and update the worker heartbeat. If ownership is rejected, the handler's cancel event is set and its result is discarded. Transient errors are logged and retried next tick.
+**Renew** (control thread, every 5 s): lock the job row, then in a later statement require RUNNING, the worker, the lease token, an unexpired lease and deadline; set the lease to `LEAST(now + 30 s, attempt_deadline_at)`. Renewal does not write the heartbeat (a separate transaction does), so neither can fail the other. If ownership is rejected, the handler's cancel event is set and its result is discarded. Transient errors are logged and retried next tick.
 
 **Control thread lifecycle.** The thread keeps renewing while the outcome is recorded, so retries of that transaction do not lose ownership. Once recording starts, a renewal rejected because the job was just finished is not reported as a loss. After recording, the worker stops the thread and waits up to `TASKFORGE_WORKER_CONTROL_JOIN_TIMEOUT_SECONDS` (15 s). If it is still alive, the worker logs the stall, raises `ControlThreadStalled`, starts no further job, and exits with status 1 without recording a clean stop (the worker row stays `ACTIVE`). An outcome already recorded stands, because recording is guarded by the database; an outcome whose recording was blocked is discarded and the job is abandoned like any other lost attempt. A Python thread cannot be killed, so ending the process is the only remedy; the watchdog and recovery arrive in Phase 2C.
 
@@ -108,9 +108,23 @@ A new job returns **202** (`QUEUED`, zero attempts) with `Location`; a replay re
 
 Delay after failed attempt n: uniform in [50%, 100%] of `min(60 s, 2 s * 2^(n-1))` (`taskforge/jobs/retry.py`). A job that has been attempted never returns to QUEUED.
 
-**Shutdown.** First SIGINT or SIGTERM (Ctrl+C or Ctrl+Break on Windows): stop claiming, let the current handler finish (bounded by its deadline), record it, mark `DRAINING` then `STOPPED`. Second signal: ask the handler to stop; the attempt is recorded as a retryable "Cancelled by worker shutdown", which uses up one attempt. A handler that ignores cancellation cannot be stopped until the Phase 2C watchdog exists.
+**Worker monitoring API** (`GET /api/v1/workers`, local and test environments only, loopback callers only). Query: `limit` (1 to 100, default 20), `offset`, `shutdown_state` (ACTIVE, DRAINING, STOPPED), `health` (ONLINE, OFFLINE, STOPPED). Newest registration first, then ID. Response: `items` (`id`, `name`, `shutdown_state`, `health`, `registered_at`, `last_heartbeat_at`, `heartbeat_age_seconds`, `current_job_id`, `current_job_lease_valid`), `limit`, `offset`, `has_more`, `evaluated_at`, `offline_after_seconds`. Errors: 403 `local_access_only`, 422 `invalid_request`, 503 `database_unavailable` or `database_not_configured`. Lease tokens, payloads and credentials are never returned. The listing is one coherent observation: it runs in its own read-only REPEATABLE READ transaction (this connection only; execution transactions are unaffected), and the evaluation time, the page of workers and their RUNNING jobs all come from that one snapshot, so no heartbeat can be newer than the evaluation time. It issues one query for the page and one for its RUNNING jobs. A worker can have several RUNNING rows (abandoned or unacknowledged claims stay until Phase 2C); the one reported is an unexpired assignment if any, otherwise the one whose lease expired most recently, ties going to the greater job ID. The workers table has no retention yet, so it grows with every process start.
 
-**Phase 2A limits.** An abandoned RUNNING job (killed worker, lost lease, uncertain claim) stays RUNNING; nothing recovers it before 2C. A database *deadline* only revokes ownership; it does not stop a hung process. Heartbeats are written only while an attempt runs. Delivery is at-least-once and duplicates are possible after 2C; one healthy run without duplicates proves nothing about exactly-once.
+**Shutdown.** First SIGINT or SIGTERM (Ctrl+C or Ctrl+Break on Windows): stop claiming, let the current handler finish (bounded by its deadline), record it, mark `DRAINING` then `STOPPED`. The stop flag is checked immediately before a claim is started, on both the loop and `--once` paths, so a claim is never *begun* after shutdown has been observed. A signal cannot be made atomic with a database transaction: a claim already in flight when it arrives completes, and its attempt is run and recorded like any other. While an attempt runs, the control thread persists `DRAINING`; if that update fails it is retried at the heartbeat interval until it succeeds (idempotent, and it never touches a STOPPED worker), without disabling heartbeats or renewals; a blocking database call on the shared control thread can still delay both. Second signal: ask the handler to stop; the attempt is recorded as a retryable "Cancelled by worker shutdown", which uses up one attempt. A handler that ignores cancellation cannot be stopped until the Phase 2C watchdog exists.
+
+**Heartbeats and health (Phase 2B).** A worker stamps `workers.last_heartbeat_at` with database time for as long as it is registered. An idle worker does it in its polling loop; while an attempt runs, the attempt's control thread does it (immediately at the start, then every 5 s), independently of renewal, so it continues after ownership is rejected and while the outcome is recorded and while draining. At most one control thread exists at a time and a worker holds two connections, so heartbeating adds no threads or connections. After a database outage, retry backoff (including the first wait) is capped at the heartbeat interval, so heartbeats resume promptly. A STOPPED worker is never touched by a heartbeat (`WHERE shutdown_state <> 'STOPPED'`), so a late one cannot revive it.
+
+Health is *derived*, never stored: STOPPED if `shutdown_state` is STOPPED (whatever the heartbeat age); otherwise OFFLINE when the heartbeat age is **at least** `worker_offline_threshold_seconds` (15 s), else ONLINE. ACTIVE and DRAINING workers can be ONLINE or OFFLINE; the lifecycle stays visible beside the health. All workers in one response are judged at a single database timestamp (`evaluated_at`). A heartbeat shows recent responsiveness of the worker's loop or control thread, not that a handler is healthy now. Crashed workers stay `ACTIVE` and are never recorded as STOPPED.
+
+**Health is not ownership.** An OFFLINE worker may still hold an unexpired lease, and an ONLINE one may have lost its lease. Observation changes nothing: no job is requeued, no attempt closed, no ownership cleared, no job reassigned. That is the expired-lease recovery of Phase 2C. `GET /api/v1/workers` reports `current_job_id` (the recorded RUNNING assignment) separately from `current_job_lease_valid` (whether that lease and deadline are unexpired at `evaluated_at`).
+
+**Ownership bounds.** The worker keeps a local, conservative bound on how long ownership is certain, from monotonic times taken *before* each database call, so it is never optimistic: after the claim it is the claim's start plus the lease (capped by the task runtime); after a successful renewal it is that renewal's start plus the lease (capped by the deadline). A claim acknowledged after its bound has passed is not run (`claim acknowledged after its ownership window`): the job is abandoned until Phase 2C. A renewal acknowledged late does not extend trust past the bound. When the window runs short the next renewal comes sooner (at half the remaining window). If the bound passes while renewals fail or arrive late, the attempt is cancelled and its result is not trusted (`lease unconfirmed`). This is conservative: a result that PostgreSQL would still have accepted can be discarded. It cannot interrupt a stalled call or process; that is the Phase 2C watchdog.
+
+**Control-loop outcomes.** Distinguished in logs and behaviour: a database error during renewal (logged with class and SQLSTATE; retried; not a verdict); a rejected renewal, with its reason (`job_finished`, `owner_changed`, `lease_expired`, `deadline_expired`, `unknown`; a rejection after recording began is quiet); the bound passing (above); an unacknowledged commit (never retried or re-run); a stalled control thread (the worker exits with status 1). Heartbeat failures are logged and never imply a lost lease. PostgreSQL stays the final authority for ownership.
+
+**Timing rules** (validated at startup): offline threshold at least twice the heartbeat interval; polling no slower than heartbeats; control lock plus statement timeouts below the offline threshold and the join timeout. Defaults: heartbeat 5 s, offline 15 s, lease 30 s, renewal 5 s, control timeouts 2 s and 4 s. These bound normal failures, not every network stall.
+
+**Current limits (through Phase 2B).** An abandoned RUNNING job (killed worker, lost lease, uncertain or late-acknowledged claim) stays RUNNING; nothing recovers it before 2C. A database *deadline* only revokes ownership; it does not stop a hung process. Delivery is at-least-once and duplicates are possible after 2C; one healthy run without duplicates proves nothing about exactly-once.
 
 ## Job lifecycle
 
@@ -239,7 +253,7 @@ If the connection drops during COMMIT and the worker cannot tell whether it clai
 
 ## Worker execution and recovery
 
-Settings and the renewal and finalization rules below are implemented (2A). Heartbeat supervision is Phase 2B; recovery and the watchdog are Phase 2C.
+Settings and the renewal and finalization rules below are implemented (2A). Heartbeat supervision and worker health are Phase 2B (implemented); recovery and the watchdog are Phase 2C.
 
 | Setting (initial) | Value |
 |---|---|
@@ -257,7 +271,7 @@ Settings and the renewal and finalization rules below are implemented (2A). Hear
 These are initial, configurable engineering defaults, not benchmark results.
 
 
-Each process has a unique instance UUID, one execution thread, a control thread with its own session (heartbeats, renewal, recovery) and a watchdog timer.
+Each process has a unique instance UUID and one execution thread. **Implemented:** a per-attempt control thread with its own session (heartbeats, renewal, draining). **Planned for 2C:** recovery and a watchdog timer.
 
 A **heartbeat** only says a process was recently alive. A **lease** authorizes one attempt on one job and is renewable. An **execution deadline** bounds that attempt and is never extended. A missing heartbeat alone never triggers recovery.
 

@@ -1,5 +1,119 @@
 # Test report
 
+## Phase 2B checkpoint — owner Windows verification (2026-12-20)
+
+Owner-reported Windows 10 build 19045 runs. The supervisor reviewed the patches and exercised isolated control-flow simulations, not a full local PostgreSQL suite.
+
+| Check | Result |
+|---|---|
+| Lock check / locked sync | Passed (35 resolved packages) |
+| Ruff lint / format / diff whitespace | Passed; 70 Python files formatted |
+| Unit suite | **248 passed**, 44.48 s |
+| Final PostgreSQL integration suite | **176 passed, 2 skipped**, 124.99 s |
+| Total | **424 passed**; 2 expected POSIX-signal skips |
+
+Two integration tests exposed fragile timing assumptions on Windows. A fake monotonic clock replaced the one-nanosecond heartbeat interval in the shutdown-before-claim test (targeted rerun: 1 passed, 37 deselected, 43.90 s). The crash test had compared a lease captured while the victim was alive with one after its death; it now captures the baseline after termination/OFFLINE, proves a second worker keeps heartbeating and compares every job column (targeted rerun: 1 passed, 37 deselected, 20.23 s). Deterministic worker-health tests still cover valid and expired assignments. Both patches touch tests only; the final full integration run passed.
+
+### Manual smoke test
+- Uvicorn started locally; the readiness endpoint returned HTTP 200 with status ready, worker registration and the monitoring API worked, and job submission returned HTTP 202.
+- Initial 30 s sleep: after an initial recoverable database startup error, the worker logged lease unconfirmed and ownership lost; result discarded. The monitoring API listed the worker STOPPED with its current job lease invalid; the later job GET showed RUNNING, attempt count 1, no result. The cause of the unconfirmed lease was not established. Recovery is not yet implemented.
+- Retest: a 15 s sleep logged attempt started at 08:45:11.563258 UTC and attempt finished, outcome succeeded at 08:45:26.656472 UTC (~15.09 s); the worker returned to the prompt. No ownership loss was logged on this attempt. A further submission was accepted as QUEUED, not verified to completion.
+- This is partial manual shutdown evidence, not a verified signal/exit-code trace. The exact Ctrl+C keypress count and the retest worker's persisted STOPPED state/exit code were not captured; double-signal cancellation and longer local runs remain to verify.
+
+Accepted for the Phase 2B checkpoint. The initial abandoned attempt and lease-confirmation scenario carry forward to Phase 2C; no exactly-once or production-readiness claims. Remote CI, Docker and benchmarks remain unverified.
+
+---
+
+## Phase 2B review fixes (2026-12-17), implementer's Linux sandbox
+Python 3.12.3, uv 0.11.32, PostgreSQL 17.12 (throwaway, localhost). **Nothing here ran on Windows, and the supervisor could not run the suites; these are the implementer's own results.**
+
+| Check | Result |
+|---|---|
+| Baseline (the delivered Phase 2B snapshot) | 242 unit, 164 integration passed |
+| `uv lock --check`, Ruff lint and format | Passed; no dependency, schema or migration change |
+| Unit tests | **248 passed** (6 new) |
+| PostgreSQL integration tests | **178 passed** (14 new), about 60 s |
+| Repeats | The supervision, worker and health tests (100 tests) three more times: all passed; once more, complete, under 3 CPU-bound processes (89 s): passed |
+| Live smoke test (default timings, Uvicorn and worker processes) | The same ten-step scenario as for Phase 2B reran with the same results |
+
+**Expected on Windows:** 248 unit; integration 176 passed and 2 skipped (the two POSIX-signal tests). Before these corrections: 242 unit and 162 passed, 2 skipped.
+
+### Regression evidence
+The 20 tests that cover the four findings were run against the **previous Phase 2B source** with only the tests updated: **13 failed**, 7 passed.
+
+| Finding | Failed against the unfixed code | Passed either way |
+|---|---|---|
+| TF-009 shutdown versus claim | shutdown during the heartbeat still claims; `--once` still claims after a signal following registration | a claim already in flight is run and recorded (guard) |
+| TF-010 DRAINING retry | a failed update is never retried (unit: bounded retry, persistent failure; integration: transient and persistent) | |
+| TF-011 snapshot | a commit between the clock read and the worker read gives a mixed observation; the listing is not a read-only snapshot; equal-lease assignments are not ordered by job ID | which assignment is chosen when leases differ (4 cases; already correct) |
+| TF-012 ownership bounds | a late renewal acknowledgement is trusted and renewed again; the first renewal waits the full interval; a late claim acknowledgement still runs the handler; the first outage backoff exceeds a short heartbeat interval | a claim inside its window runs (guard); tolerating failures inside the window and distrusting them beyond it (guard) |
+
+The tests use a controllable monotonic clock (`fake_clock`) for timing decisions, and controlled commits between statements for the snapshot. Remaining real-time pauses (a few hundred milliseconds) only let the loop run so a test can assert that *nothing further happened*; a slow machine can make such a check weaker, never fail it. No new test depends on a socket failing quickly.
+
+### What the new tests cover
+- **TF-009:** shutdown during the heartbeat (stop observed after it, before the claim); shutdown after registration on the `--once` path through the real CLI (exit 0, worker STOPPED, job untouched); a claim in flight when the signal arrives completes and a second queued job is not claimed.
+- **TF-010:** shutdown during execution, first updates fail, then succeed: `DRAINING` is persisted while the task still runs, heartbeats continue, the task finishes, a clean shutdown records STOPPED, and attempts stop after success; under persistent failure the retries stay at the heartbeat interval, renewals and heartbeats carry on, the task completes, and the row is not claimed STOPPED until the database is available.
+- **TF-011:** a heartbeat committed after the clock read and a job finished after the workers were read are both invisible to the listing (no negative age; health, heartbeat and assignment agree); the listing transaction is repeatable-read and read-only, rejects writes, and the pooled connection returns to read committed afterwards; several RUNNING rows resolve to the unexpired one, else the most recently expired, ties to the greater job ID.
+- **TF-012:** a claim acknowledged 100 s late runs nothing and starts no thread; a 5 s delay inside the window runs normally; a renewal acknowledged late is not trusted and not repeated; the first renewal comes early when most of the window is gone; renewal failures are tolerated inside the window and distrusted beyond it with no further renewals.
+
+### Defects found while doing this
+- Two of my new integration tests initially used the module's default 5 s heartbeat, so the bounded retry never came due within a 3 s task; the tests now set the 0.2 s interval they assume. (The fix was not at fault.)
+- A repeat run under CPU load first hit my own 80 s timeout before completing; it was rerun with enough time and completed.
+
+### Not run
+Windows, remote GitHub Actions, Docker Compose. No benchmarks.
+
+---
+
+## Owner-reported verification (Phase 2A at `dee6b40`, Windows; not run by the implementer)
+Windows 10 build 19045, Python 3.12.10, PostgreSQL 17.12. Lock check passed (35 packages); Ruff lint passed; format passed (65 files); worker unit module 22 passed (9.64 s); full unit suite **212 passed (219.78 s)**; integration **129 passed, 1 skipped (93.01 s)** (the skip is the POSIX SIGTERM test); 341 passing in total; commit and push succeeded.
+
+Live results: `math.sum` [10, 20, 30, 40] reached SUCCEEDED with result 100, one attempt, 63 ms, events SUBMITTED, CLAIMED and SUCCEEDED. A retryable job (succeed on attempt 3) recorded RETRYABLE_ERROR twice and SUCCEEDED once, with two distinct worker IDs, delays of 1.998 s and 2.952 s and seven lifecycle events. A permanent failure reached DEAD_LETTER after one attempt (PERMANENT_ERROR, DEAD_LETTERED event). A 30 s `demo.sleep` finished after about 30.10 s with exit code 0. Readiness returned 200 and `{"status":"ready"}`. These are not benchmarks.
+
+Not observed: the Ctrl+C keypress and final persisted worker state, remote GitHub Actions, Docker, forced cancellation on Windows, a manual HTTP 200 idempotent replay.
+
+**Supervisor's correction.** The original startup-backoff test assumed several real socket failures within 2.5 s, which failed repeatedly on Windows because connection failures consume time. The supervisor replaced it with deterministic backoff verification and a separate unavailable-database test (tests only, no production change).
+
+## Phase 2B (2026-12-16), implementer's Linux sandbox
+Python 3.12.3, uv 0.11.32, PostgreSQL 17.12 (throwaway, localhost). **Nothing here ran on Windows.**
+
+| Check | Result |
+|---|---|
+| Baseline (corrected Phase 2A plus the Windows fix, applied once) | 212 unit, 130 integration passed |
+| `uv lock --check`, Ruff lint and format | Passed; no dependency or migration change |
+| Unit tests | **242 passed** (30 new) |
+| PostgreSQL integration tests | **164 passed** (34 new), 60 s |
+| Repeats | 2 further full integration runs (164 each); the supervision, worker and health tests 3 times under 3 CPU-bound processes (79 each): all passed |
+
+**Expected on Windows:** 242 unit; integration 162 passed and 2 skipped (the SIGTERM drain test and the idle-worker signal test).
+
+### What the new tests cover
+- Heartbeats advance for an idle worker, a busy worker (3 s handler) and a draining worker, and stop when it is STOPPED; a late heartbeat neither revives nor touches a STOPPED worker.
+- At most one control thread and two connections at any time, across several jobs; pools empty afterwards.
+- Health matrix (ACTIVE and DRAINING fresh or stale, STOPPED at any age); exact boundary (just under the threshold is ONLINE, exactly at it OFFLINE) with a fixed clock; one evaluation time per response; health returns to ONLINE when heartbeats resume.
+- The API: empty list, newest-first paging with identical timestamps, lifecycle and health filters, job assignment with lease validity (an OFFLINE worker with a valid lease, an expired lease, none), no lease token in output, access rules, bounds, sanitized outage, OpenAPI; the running-job lookup can use its partial index.
+- A stale worker's job is byte-for-byte unchanged by listing and by another healthy worker.
+- Rejection reasons are told apart; a temporary renewal failure keeps ownership; an outage longer than the lease cancels the attempt without a tight retry loop; an unknown finalization outcome never re-runs the handler; shutdown during an outage is never recorded as clean.
+- Real processes: a worker killed with SIGKILL while holding a job turns OFFLINE (never STOPPED) with its lease still valid and its job untouched, a healthy worker keeps heartbeating, and a restart has a new identity; a SIGTERM idle worker records STOPPED and stops heartbeating.
+
+### Checks that the tests detect defects
+Disabling each of these made tests fail: the STOPPED guard in the heartbeat, the exact `>=` boundary, the STOPPED health rule, idle heartbeats, busy heartbeats, the ownership estimate, and the post-recording rejection rule.
+
+### Live smoke test (Uvicorn, worker processes, `curl`, default timings, fresh database)
+Two workers registered and listed ONLINE. An idle worker's heartbeat advanced (04:12:03.549 to 04:12:09.086). A 12 s `demo.sleep` ran on one worker: its heartbeat advanced 04:12:13.375 to 04:12:18.390 and its lease from 04:12:43 to 04:12:48, and the result `{"slept_seconds": 12}` was persisted after one attempt. The idle worker stopped on SIGTERM (exit 0) and listed STOPPED. The busy worker was killed with `kill -9` while holding a 30 s job: it was reported OFFLINE at a heartbeat age of 15.2 s, still ACTIVE, `current_job_lease_valid: true`, the job RUNNING with one attempt. A restarted worker got a new ID and listed ONLINE beside the OFFLINE and STOPPED ones. After the lease expired (`current_job_lease_valid: false`) the job was still RUNNING with its attempt still open: nothing recovered it. All processes were cleaned up and logs held no passwords or tracebacks.
+
+### Defects found and fixed during this phase
+- The first heartbeat from the control thread waited a full interval, so a worker could look up to twice the interval stale right after claiming a job; it now beats at once. (First observed in the live run; its test initially failed for an invalid configuration rather than the defect, and was corrected and re-verified.)
+- An older test asserted a log message that this phase renamed, which had made it vacuous; it now checks the current messages and was re-run against a deliberate defect.
+- A smoke-test script killed the `uv run` wrapper instead of the worker process and left an orphan; discarded and rerun with direct worker PIDs.
+
+### Not run
+Windows, remote GitHub Actions, Docker Compose. No benchmarks.
+
+---
+
+# Earlier phases (unchanged)
+
 ## Owner-reported verification (Phase 1B, Windows; not run by the implementer)
 Windows 10 build 19045, Python 3.12.10, PostgreSQL 17.12, commit `b35d11e`: Ruff lint passed; format passed (52 files); 144 unit tests passed (23.97 s); 71 integration tests passed (42.94 s), 215 in total; live Swagger and a live HTTP 409 response verified. **Not confirmed:** remote GitHub Actions, the manual 202/200 responses, the final live readiness response.
 

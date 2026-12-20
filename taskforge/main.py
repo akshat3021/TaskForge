@@ -11,7 +11,7 @@ from sqlalchemy import Engine
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import sessionmaker
 
-from taskforge.api import jobs
+from taskforge.api import jobs, workers
 from taskforge.api.errors import register_error_handlers
 from taskforge.core.config import Settings
 from taskforge.core.logging import configure_logging
@@ -83,6 +83,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # Objects stay readable after commit so responses are built from committed rows.
     app.state.sessions = sessionmaker(engine, expire_on_commit=False) if engine else None
     app.state.enabled_tasks = settings.enabled_tasks
+    app.state.worker_offline_after = settings.worker_offline_threshold_seconds
     register_error_handlers(app)
     app.add_api_route("/health/live", live, methods=["GET"], tags=["health"])
     app.add_api_route(
@@ -95,5 +96,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # Fail closed: without authentication the job API does not exist in production.
     if settings.environment in ("local", "test"):
         app.include_router(jobs.router)
+        app.include_router(workers.router)
     logger.info("application created", extra={"environment": settings.environment})
     return app

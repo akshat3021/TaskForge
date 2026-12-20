@@ -2,12 +2,13 @@
 
 A background job processing engine on PostgreSQL, built to study concurrency control, crash recovery and reliable delivery.
 
-**Status: Phase 2A (worker execution), awaiting review. Jobs can be submitted and executed by independent workers. Jobs abandoned by a crashed worker are not recovered yet.** See [PROJECT_STATE.md](PROJECT_STATE.md).
+**Status: Phase 2B (worker execution and monitoring), accepted for checkpoint. Jobs can be submitted and executed by independent workers. Jobs abandoned by a crashed worker are not recovered yet.** See [PROJECT_STATE.md](PROJECT_STATE.md).
 
 | Implemented | Planned (not built) |
 |---|---|
 | Job submission, idempotency, queries | Recovery of abandoned jobs, watchdog |
-| Workers: claim, run, lease renewal, retries, dead-letter | Heartbeat supervision |
+| Workers: claim, run, lease renewal, retries, dead-letter | Recovery of abandoned jobs (2C) |
+| Worker heartbeats and `GET /api/v1/workers` health | Watchdog (2C) |
 | Validated configuration, JSON logging | API keys, quotas, rate limits |
 | Unit and PostgreSQL integration tests, CI definition | Monitoring dashboard and benchmarks |
 
@@ -127,19 +128,29 @@ uv run --locked python -m taskforge.worker --name worker-2
 | `--once` | One claim-and-execute cycle, then exit |
 | `--exit-when-idle` | Exit when no job is eligible right now |
 
-Stop with Ctrl+C (Windows) or Ctrl+C / `kill -TERM` (Linux). The first signal lets the current job finish, and a second asks it to stop. A worker that exits with status 1 failed abnormally (for example a stalled lease-control thread) and leaves its row `ACTIVE`. Linux behaviour was tested; Windows signal handling has not been.
+Stop with Ctrl+C (Windows) or Ctrl+C / `kill -TERM` (Linux). The first signal lets the current job finish, and a second asks it to stop. A worker that exits with status 1 failed abnormally (for example a stalled lease-control thread) and leaves its row `ACTIVE`. Linux behaviour was tested. On Windows, a 15 s attempt completed and the worker returned to the prompt; a previous 30 s attempt lost confirmed ownership. Exact signal/exit-code and forced cancellation verification remain open. See [docs/TEST_REPORT.md](docs/TEST_REPORT.md).
 
-### Verify Ctrl+C on Windows (not yet done)
+### Verify Ctrl+C on Windows (partial evidence)
 
 With the API running (`TASKFORGE_ENABLED_TASKS` including `demo.sleep`) and PowerShell windows A (worker) and B (commands):
 
-1. A: `uv run --locked python -m taskforge.worker --name ctrlc-test`
+1. A: `.venv\Scripts\python.exe -m taskforge.worker --name ctrlc-test`
 2. B: `$job = Invoke-RestMethod -Method Post http://127.0.0.1:8000/api/v1/jobs -ContentType "application/json" -Body '{"task_type":"demo.sleep","payload":{"seconds":20}}'`
 3. When A logs `attempt started`, press **Ctrl+C once** in A. Expect: the process keeps running, logs `attempt finished` after about 20 s, then exits and returns to the prompt. In A, `echo $LASTEXITCODE` should print 0. In B, `Invoke-RestMethod http://127.0.0.1:8000/api/v1/jobs/$($job.id)` shows `SUCCEEDED`.
 4. Check the worker row: `psql -U taskforge -d taskforge -c "select name, shutdown_state from workers order by registered_at desc limit 1"` shows `STOPPED`.
 5. Repeat with `"seconds":30` and press Ctrl+C **twice** a few seconds apart. Expect the job to become `RETRY_WAIT` with `last_error` "Cancelled by worker shutdown", and the worker to exit.
 
 Report any deviation (for example `uv run` exiting before the worker has finished, or a nonzero exit code).
+
+### Monitor workers
+
+`GET /api/v1/workers` (local only) lists workers with their lifecycle (`shutdown_state`) and a derived `health`: `ONLINE`, `OFFLINE` (heartbeat at least 15 s old) or `STOPPED` (cleanly stopped). Filter with `?health=OFFLINE` or `?shutdown_state=DRAINING`.
+
+```powershell
+Invoke-RestMethod "http://127.0.0.1:8000/api/v1/workers?health=OFFLINE"
+```
+
+OFFLINE only means the heartbeat is old. The worker may still hold an unexpired lease, and **nothing recovers its job** until Phase 2C. A killed worker stays `ACTIVE` (never `STOPPED`).
 
 A job whose task type is not in a worker's `TASKFORGE_ENABLED_TASKS` stays queued. A job abandoned by a killed worker stays `RUNNING` until Phase 2C.
 

@@ -1,5 +1,7 @@
 """Helpers for tests that run workers against the disposable database."""
 
+import threading
+import time
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -11,7 +13,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from taskforge.core.config import Settings
 from taskforge.db.dev_project import DEV_PROJECT_ID
-from taskforge.db.models import Job, JobAttempt, JobEvent
+from taskforge.db.models import Job, JobAttempt, JobEvent, Worker
 from taskforge.jobs.execution import ClaimedAttempt, claim_next_job, register_worker
 from taskforge.jobs.registry import TASKS
 from taskforge.worker import runner
@@ -105,3 +107,60 @@ def idle_in_transaction(database: Sessions) -> int:
                 "AND state LIKE 'idle in transaction%'"
             )
         ).scalar_one()
+
+
+def wait_for(condition: Any, timeout: float = 30) -> None:
+    end = time.monotonic() + timeout
+    while not condition():
+        assert time.monotonic() < end, "condition not reached in time"
+        time.sleep(0.02)
+
+
+def control_threads() -> list[threading.Thread]:
+    return [t for t in threading.enumerate() if t.name == "lease-control" and t.is_alive()]
+
+
+class Background:
+    """Run a function on a thread and re-raise its failure when joined."""
+
+    def __init__(self, function: Any) -> None:
+        self.error: BaseException | None = None
+        self.thread = threading.Thread(target=self._run, args=(function,), daemon=True)
+        self.thread.start()
+
+    def _run(self, function: Any) -> None:
+        try:
+            function()
+        except BaseException as error:  # Surface the thread's failure in the test.
+            self.error = error
+
+    def join(self, timeout: float = 30) -> None:
+        self.thread.join(timeout)
+        assert not self.thread.is_alive(), "background work did not finish"
+        if self.error:
+            raise self.error
+
+
+def worker_row(database: Sessions, worker_id: uuid.UUID) -> Worker:
+    with database() as session:
+        return session.get_one(Worker, worker_id)
+
+
+def add_worker(
+    database: Sessions,
+    state: str,
+    heartbeat: datetime,
+    registered: datetime | None = None,
+    **kw: Any,
+) -> uuid.UUID:
+    with database.begin() as session:
+        row = Worker(
+            id=uuid.uuid4(),
+            name=kw.pop("name", "w"),
+            shutdown_state=state,
+            last_heartbeat_at=heartbeat,
+            registered_at=registered or heartbeat,
+            **kw,
+        )
+        session.add(row)
+        return row.id

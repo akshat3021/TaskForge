@@ -15,12 +15,14 @@ from typing import Any
 
 import pytest
 from sqlalchemy import Engine, func, select
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session, sessionmaker
 
 from taskforge.core.config import Settings
 from taskforge.core.logging import configure_logging
 from taskforge.db.models import Job, JobAttempt, JobEvent, Worker
 from taskforge.jobs.registry import TASKS
+from taskforge.jobs.workers import list_workers
 from taskforge.worker import runner
 from taskforge.worker.cli import main
 
@@ -581,6 +583,9 @@ def test_a_stalled_worker_exits_nonzero_and_is_not_recorded_as_stopped(
         "TASKFORGE_ENVIRONMENT": "test",
         "TASKFORGE_ENABLED_TASKS": "demo.sleep",
         "TASKFORGE_WORKER_CONTROL_JOIN_TIMEOUT_SECONDS": "0.5",
+        # Control timeouts must stay below the join timeout (validated at startup).
+        "TASKFORGE_DB_LOCK_TIMEOUT_MS": "100",
+        "TASKFORGE_WORKER_CONTROL_STATEMENT_TIMEOUT_MS": "200",
         "TASKFORGE_WORKER_RENEW_INTERVAL_SECONDS": "0.1",
     }.items():
         monkeypatch.setenv(name, value)
@@ -629,8 +634,10 @@ def test_renewal_continues_while_the_outcome_is_recorded_without_false_loss_repo
 
     assert job_row(database, job_id).status == "SUCCEEDED"
     assert renewals[-1] is False  # Rejected because the job was already finished...
-    assert "lease lost" not in log.getvalue()  # ...which is not reported as a loss.
-    assert "ownership lost" not in log.getvalue()
+    output = log.getvalue()  # ...which is not reported as a loss, however it is worded.
+    for message in ("lease rejected", "lease unconfirmed", "ownership lost", "lease lost"):
+        assert message not in output
+    assert "attempt finished" in output  # The log does contain the attempt's real outcome.
 
 
 @pytest.mark.parametrize("abnormal", [False, True])
@@ -655,3 +662,330 @@ def test_the_control_thread_and_connections_are_released_after_every_attempt(
 
         assert control_threads() == []
         assert all(engine.pool.checkedout() == 0 for engine in ctx.engines)
+
+
+def distinct_heartbeats(database: sessionmaker[Session], name: str, seen: set[Any]) -> int:
+    with database() as session:
+        value = session.scalars(select(Worker.last_heartbeat_at).where(Worker.name == name)).first()
+    if value is not None:
+        seen.add(value)
+    return len(seen)
+
+
+def health_of(database: sessionmaker[Session]) -> dict[str, Any]:
+    with database() as session:
+        result = list_workers(
+            session,
+            offline_after_seconds=1.5,
+            shutdown_state=None,
+            health=None,
+            limit=100,
+            offset=0,
+        )
+    return {(w.name, str(w.id)): w for w in result.workers}
+
+
+def by_name(listing: dict[Any, Any], name: str) -> list[Any]:
+    return [worker for (n, _), worker in listing.items() if n == name]
+
+
+FAST_HEARTBEAT = {
+    "TASKFORGE_WORKER_HEARTBEAT_INTERVAL_SECONDS": "0.3",
+    "TASKFORGE_WORKER_OFFLINE_THRESHOLD_SECONDS": "1.5",
+    # Control timeouts must stay below the offline threshold (validated at startup).
+    "TASKFORGE_DB_LOCK_TIMEOUT_MS": "100",
+    "TASKFORGE_WORKER_CONTROL_STATEMENT_TIMEOUT_MS": "500",
+}
+
+
+def test_a_killed_worker_turns_offline_and_its_job_is_left_exactly_as_it_was(
+    database: sessionmaker[Session], spawn: Any
+) -> None:
+    env = worker_env(FAST_HEARTBEAT)
+    job_id = add_job(database, "demo.sleep", payload={"seconds": 30})
+    victim = spawn("--name", "victim", env=env)
+    wait_for(lambda: job_row(database, job_id).status == "RUNNING", timeout=60)
+    claimed = job_row(database, job_id)
+
+    # Kill promptly, without spending the handler's runtime starting another process.
+    victim.kill()
+    victim.communicate(timeout=30)
+    wait_for(lambda: by_name(health_of(database), "victim")[0].health == "OFFLINE", timeout=30)
+
+    # A renewal may have committed before the kill. Freeze the baseline only after death.
+    before = job_row(database, job_id)
+    assert (before.status, before.worker_id, before.lease_token, before.attempt_deadline_at) == (
+        "RUNNING",
+        claimed.worker_id,
+        claimed.lease_token,
+        claimed.attempt_deadline_at,
+    )
+
+    spawn("--name", "survivor", env=env)
+    seen: set[Any] = set()
+    wait_for(lambda: distinct_heartbeats(database, "survivor", seen) >= 4, timeout=60)
+
+    workers = health_of(database)
+    victim_row, survivor_row = by_name(workers, "victim")[0], by_name(workers, "survivor")[0]
+    assert (victim_row.shutdown_state, victim_row.health) == ("ACTIVE", "OFFLINE")
+    assert (survivor_row.shutdown_state, survivor_row.health) == ("ACTIVE", "ONLINE")
+    assert victim_row.current_job_id == job_id
+    # Startup can outlast the lease on a slow machine. Both validity cases are checked
+    # deterministically by the worker-health API integration tests.
+    assert victim_row.current_job_lease_valid is not None
+
+    # The survivor has polled repeatedly, but Phase 2B must not recover or mutate the job.
+    after = job_row(database, job_id)
+    assert {c.name: getattr(after, c.name) for c in Job.__table__.columns} == {
+        c.name: getattr(before, c.name) for c in Job.__table__.columns
+    }
+    assert [a.finished_at for a in attempts_of(database, job_id)] == [None]
+    assert [e.event_type for e in events_of(database, job_id)] == ["CLAIMED"]
+
+    spawn("--name", "victim", env=env)  # A restart is a new identity.
+    wait_for(lambda: len(by_name(health_of(database), "victim")) == 2, timeout=60)
+    restarted = by_name(health_of(database), "victim")
+    assert len({w.id for w in restarted}) == 2
+    assert sorted(w.health for w in restarted) == ["OFFLINE", "ONLINE"]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="POSIX signal delivery")
+def test_a_signalled_idle_worker_records_stopped_and_stops_heartbeating(
+    database: sessionmaker[Session], spawn: Any
+) -> None:
+    process = spawn("--name", "quiet", env=worker_env(FAST_HEARTBEAT))
+    seen: set[Any] = set()
+    wait_for(lambda: distinct_heartbeats(database, "quiet", seen) >= 4, timeout=60)
+
+    process.send_signal(signal.SIGTERM)
+    output = process.communicate(timeout=60)[0]
+
+    assert process.returncode == 0, output
+    stopped = by_name(health_of(database), "quiet")[0]
+    assert (stopped.shutdown_state, stopped.health) == ("STOPPED", "STOPPED")
+    time.sleep(1)
+    with database() as session:
+        beat = session.scalars(select(Worker.last_heartbeat_at).where(Worker.name == "quiet")).one()
+    assert beat == stopped.last_heartbeat_at  # Nothing touches it afterwards.
+
+
+# --- TF-009: shutdown versus claiming ------------------------------------------------------
+
+
+def run_main(monkeypatch: pytest.MonkeyPatch, args: list[str]) -> int:
+    for name, value in {
+        "TASKFORGE_DATABASE_URL": TEST_URL,
+        "TASKFORGE_ENVIRONMENT": "test",
+        "TASKFORGE_ENABLED_TASKS": "math.sum",
+    }.items():
+        monkeypatch.setenv(name, value)
+    saved = {n: signal.getsignal(n) for n in (signal.SIGINT, signal.SIGTERM)}
+    try:
+        return main(args)
+    finally:
+        for number, handler in saved.items():
+            signal.signal(number, handler)
+
+
+def test_shutdown_requested_during_the_heartbeat_prevents_a_new_claim(
+    settings: Settings,
+    database: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    fake_clock: Any,
+) -> None:
+    job_id = add_job(database)
+    claims: list[int] = []
+    real_claim = runner.claim_next_job
+    monkeypatch.setattr(runner, "claim_next_job", lambda *a: claims.append(1) or real_claim(*a))
+    with open_worker(settings) as ctx:
+        # Make the first heartbeat due with a controlled clock, not OS timer precision.
+        heartbeat_due = settings.worker_heartbeat_interval_seconds
+        ticks = iter((0.0, heartbeat_due))
+        monkeypatch.setattr(fake_clock, "monotonic", lambda: next(ticks, heartbeat_due))
+        monkeypatch.setattr(runner, "beat", lambda context, sessions: context.stop.set())
+
+        runner.run_loop(ctx)
+
+        assert ctx.stop.is_set()  # The heartbeat actually requested shutdown.
+    assert claims == []  # Shutdown had been observed, so no claim was started.
+    assert job_row(database, job_id).status == "QUEUED"
+
+
+def test_shutdown_after_registration_prevents_the_single_cycle_claim(
+    database: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    job_id = add_job(database)
+    real_start = runner.start
+
+    def start_then_signal(ctx: runner.WorkerContext) -> bool:
+        registered = real_start(ctx)
+        ctx.stop.set()  # The signal lands between registration and the first cycle.
+        return registered
+
+    monkeypatch.setattr(runner, "start", start_then_signal)
+
+    assert run_main(monkeypatch, ["--name", "once-stopped", "--once"]) == 0
+
+    assert job_row(database, job_id).status == "QUEUED"
+    with database() as session:
+        assert session.scalars(select(Worker.shutdown_state)).one() == "STOPPED"
+
+
+def test_a_claim_already_in_flight_when_shutdown_arrives_is_run_and_recorded(
+    settings: Settings, database: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    first = add_job(database, priority=9)
+    second = add_job(database, priority=1)
+    real_claim = runner.claim_next_job
+
+    def claim_then_signal(*args: Any) -> Any:
+        claimed = real_claim(*args)
+        ctx.stop.set()  # The signal arrives while the claim is being acknowledged.
+        return claimed
+
+    with open_worker(settings) as ctx:
+        monkeypatch.setattr(runner, "claim_next_job", claim_then_signal)
+        runner.run_loop(ctx)
+        runner.shutdown(ctx)
+
+    assert job_row(database, first).status == "SUCCEEDED"  # Drained, not dropped.
+    assert job_row(database, second).status == "QUEUED"  # Nothing further was claimed.
+    assert worker_state(database, ctx.id) == "STOPPED"
+
+
+def worker_state(database: sessionmaker[Session], worker_id: Any) -> str:
+    with database() as session:
+        return session.get_one(Worker, worker_id).shutdown_state
+
+
+# --- TF-010: the DRAINING transition survives transient failures ---------------------------
+
+
+def heartbeat_of(database: sessionmaker[Session], worker_id: Any) -> Any:
+    with database() as session:
+        return session.get_one(Worker, worker_id).last_heartbeat_at
+
+
+def drain_failures(
+    monkeypatch: pytest.MonkeyPatch, ctx: runner.WorkerContext, failures: int
+) -> list[float]:
+    """Make the control thread's DRAINING updates fail `failures` times; record each try."""
+    real = runner.set_worker_state
+    tries: list[float] = []
+
+    def flaky(sessions: Any, worker_id: Any, state: str) -> None:
+        if state == "DRAINING" and sessions is ctx.control_sessions:
+            tries.append(time.monotonic())
+            if len(tries) <= failures:
+                raise OperationalError("UPDATE", None, Exception("connection reset"))
+        real(sessions, worker_id, state)
+
+    monkeypatch.setattr(runner, "set_worker_state", flaky)
+    return tries
+
+
+def test_draining_is_persisted_after_a_transient_failure_and_the_worker_then_stops_cleanly(
+    settings: Settings, database: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    job_id = add_job(database, "demo.sleep", payload={"seconds": 4})
+    quick = settings.model_copy(update={"worker_heartbeat_interval_seconds": 0.2})  # Retry pace.
+    with open_worker(quick) as ctx:
+        tries = drain_failures(monkeypatch, ctx, failures=2)
+        loop = in_thread(lambda: runner.run_loop(ctx))
+        wait_for(lambda: job_row(database, job_id).status == "RUNNING")
+        before = heartbeat_of(database, ctx.id)
+        ctx.stop.set()  # Shutdown requested while the task runs; the first update fails.
+
+        wait_for(lambda: worker_state(database, ctx.id) == "DRAINING", timeout=10)
+
+        assert job_row(database, job_id).status == "RUNNING"  # Persisted mid-execution.
+        assert len(tries) == 3  # Failed twice, succeeded on the third, then stopped trying.
+        assert heartbeat_of(database, ctx.id) > before  # Heartbeats never paused.
+        loop.join_and_check(30)
+        assert not loop.is_alive()
+        runner.shutdown(ctx)
+
+    assert worker_state(database, ctx.id) == "STOPPED"
+    assert job_row(database, job_id).status == "SUCCEEDED"
+    assert len(tries) == 3
+
+
+def test_a_persistent_draining_failure_neither_loops_tightly_nor_stalls_the_task(
+    settings: Settings, database: sessionmaker[Session], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    job_id = add_job(database, "demo.sleep", payload={"seconds": 3})
+    quick = settings.model_copy(update={"worker_heartbeat_interval_seconds": 0.2})  # Retry pace.
+    with open_worker(quick) as ctx:
+        tries = drain_failures(monkeypatch, ctx, failures=10**9)
+        loop = in_thread(lambda: runner.run_loop(ctx))
+        wait_for(lambda: job_row(database, job_id).status == "RUNNING")
+        before = heartbeat_of(database, ctx.id)
+        started = time.monotonic()
+        ctx.stop.set()
+        loop.join_and_check(30)
+        elapsed = time.monotonic() - started
+
+        assert job_row(database, job_id).status == "SUCCEEDED"  # Renewals still worked (2 s lease).
+        assert heartbeat_of(database, ctx.id) > before
+        assert len(tries) >= 2  # It kept trying...
+        assert len(tries) <= elapsed / 0.2 + 3  # ...at the heartbeat interval, not in a loop.
+        assert worker_state(database, ctx.id) == "ACTIVE"  # Never claimed what was not recorded.
+        runner.shutdown(ctx)  # The database is fine again for the main thread.
+
+    assert worker_state(database, ctx.id) == "STOPPED"
+
+
+# --- TF-012: a worker does not start work it cannot confirm it owns ---------------------------
+
+
+def test_a_claim_acknowledged_after_its_ownership_window_never_starts_the_handler(
+    settings: Settings,
+    database: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    fake_clock: Any,
+) -> None:
+    ran: list[int] = []
+    spy = dataclasses.replace(TASKS["math.sum"], handler=lambda *a: ran.append(1) or {"sum": 1})
+    monkeypatch.setitem(TASKS, "math.sum", spy)
+    job_id = add_job(database)
+    real_claim = runner.claim_next_job
+
+    def acknowledged_late(*args: Any) -> Any:
+        claimed = real_claim(*args)
+        fake_clock.advance(100)  # The 30 s lease is long gone by the time we hear back.
+        return claimed
+
+    monkeypatch.setattr(runner, "claim_next_job", acknowledged_late)
+    log = io.StringIO()
+    configure_logging("INFO", log)
+    with open_worker(settings.model_copy(update={"worker_lease_seconds": 30})) as ctx:
+        assert runner.process_one(ctx) is True
+
+        assert control_threads() == []  # Nothing was supervised, nothing was run.
+
+    assert ran == []
+    assert "ownership window" in log.getvalue()
+    job = job_row(database, job_id)  # Abandoned until Phase 2C, never executed.
+    assert (job.status, job.result) == ("RUNNING", None)
+    assert attempts_of(database, job_id)[0].finished_at is None
+
+
+def test_a_claim_acknowledged_inside_its_window_runs_normally(
+    settings: Settings,
+    database: sessionmaker[Session],
+    monkeypatch: pytest.MonkeyPatch,
+    fake_clock: Any,
+) -> None:
+    job_id = add_job(database)
+    real_claim = runner.claim_next_job
+
+    def slightly_late(*args: Any) -> Any:
+        claimed = real_claim(*args)
+        fake_clock.advance(5)  # Well inside the 30 s lease.
+        return claimed
+
+    monkeypatch.setattr(runner, "claim_next_job", slightly_late)
+    with open_worker(settings.model_copy(update={"worker_lease_seconds": 30})) as ctx:
+        runner.process_one(ctx)
+
+    assert job_row(database, job_id).status == "SUCCEEDED"
