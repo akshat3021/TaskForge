@@ -6,8 +6,8 @@ renews the lease and persists DRAINING. The two threads share only events, never
 database session.
 
 Current limits: a worker that dies, loses ownership or has a claim acknowledged too
-late leaves its job RUNNING until Phase 2C recovery exists, and a handler that
-ignores cancellation cannot be stopped (there is no watchdog yet).
+late leaves its job RUNNING until a worker recovers its expired lease. A handler
+that ignores cancellation cannot be stopped (there is no watchdog yet).
 """
 
 import logging
@@ -44,6 +44,7 @@ from taskforge.jobs.execution import (
     set_worker_state,
     validated_result,
 )
+from taskforge.jobs.recovery import recover_expired_jobs
 from taskforge.jobs.registry import TASKS
 
 logger = logging.getLogger("taskforge.worker")
@@ -338,7 +339,7 @@ def process_one(ctx: WorkerContext) -> bool:
         return False
     if time.monotonic() >= ownership_window(ctx.settings, claim, claimed_at)[0]:
         # The commit was acknowledged after the confirmed window had passed, so ownership
-        # cannot be vouched for. Nothing runs; the job waits for Phase 2C like any lost attempt.
+        # cannot be vouched for. Nothing runs; the job waits for recovery like any lost attempt.
         logger.warning(
             "claim acknowledged after its ownership window; attempt abandoned",
             extra={"job_id": str(claim.job_id)},
@@ -392,6 +393,7 @@ def run_loop(ctx: WorkerContext, *, exit_when_idle: bool = False) -> None:
     """Process jobs until shutdown, polling adaptively and backing off on database errors.
 
     The loop heartbeats between polls (while an attempt runs, its control thread does).
+    Recover one bounded batch before claiming, initially and then at the configured interval.
     Backoff is capped at the heartbeat interval so a worker resumes heartbeating promptly
     when the database returns.
     """
@@ -400,16 +402,27 @@ def run_loop(ctx: WorkerContext, *, exit_when_idle: bool = False) -> None:
     backoff_max = min(_BACKOFF_MAX_SECONDS, settings.worker_heartbeat_interval_seconds)
     backoff_start = min(_BACKOFF_START_SECONDS, backoff_max)
     backoff = backoff_start
-    next_beat = time.monotonic() + settings.worker_heartbeat_interval_seconds
+    next_recovery = time.monotonic()
+    next_beat = next_recovery + settings.worker_heartbeat_interval_seconds
     while not ctx.stop.is_set():
         if time.monotonic() >= next_beat:
             next_beat = time.monotonic() + settings.worker_heartbeat_interval_seconds
             beat(ctx, ctx.sessions)
+        if ctx.stop.is_set():
+            return
+        operation = "claim"
         try:
+            if time.monotonic() >= next_recovery:
+                operation = "recovery"
+                recovered = recover_expired_jobs(ctx.sessions, settings.worker_recovery_batch_size)
+                next_recovery = time.monotonic() + settings.worker_recovery_interval_seconds
+                if recovered:
+                    logger.info("expired attempts recovered", extra={"count": recovered})
+            operation = "claim"
             worked = process_one(ctx)
         except SQLAlchemyError as error:
-            _log_database_error("claim failed", error)
-        except ClaimOutcomeUnknown:  # The job may be RUNNING and abandoned (Phase 2C recovers it).
+            _log_database_error(f"{operation} failed", error)
+        except ClaimOutcomeUnknown:  # Recover the abandoned job after lease expiry.
             logger.error("claim outcome unknown")
         else:
             backoff = backoff_start

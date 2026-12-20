@@ -203,6 +203,7 @@ def test_a_rejection_after_settling_is_not_reported_as_a_loss(
 def test_idle_workers_heartbeat_between_polls(monkeypatch: pytest.MonkeyPatch) -> None:
     beats: list[float] = []
     monkeypatch.setattr(runner, "record_heartbeat", lambda *args: beats.append(time.monotonic()))
+    monkeypatch.setattr(runner, "recover_expired_jobs", lambda *args: 0)
     monkeypatch.setattr(runner, "process_one", lambda ctx: False)
     ctx = runner.open_worker(settings(), "idle")
     thread = threading.Thread(target=runner.run_loop, args=(ctx,))
@@ -230,6 +231,7 @@ def test_a_failing_idle_heartbeat_is_logged_and_does_not_stop_the_loop(
         raise OperationalError("UPDATE", None, Exception("hunter2"))
 
     monkeypatch.setattr(runner, "record_heartbeat", failing)
+    monkeypatch.setattr(runner, "recover_expired_jobs", lambda *args: 0)
     monkeypatch.setattr(runner, "process_one", lambda ctx: False)
     ctx = runner.open_worker(settings(), "idle-outage")
     thread = threading.Thread(target=runner.run_loop, args=(ctx,))
@@ -259,6 +261,7 @@ def test_database_outage_backoff_is_capped_at_the_heartbeat_interval(
             event.set()
         return event.is_set()
 
+    monkeypatch.setattr(runner, "recover_expired_jobs", lambda *args: 0)
     monkeypatch.setattr(runner, "process_one", unavailable)
     monkeypatch.setattr(runner, "sleep_unless", record_wait)
     monkeypatch.setattr(runner, "record_heartbeat", lambda *args: True)
@@ -438,6 +441,7 @@ def test_the_first_outage_backoff_also_respects_a_short_heartbeat_interval(
             event.set()
         return event.is_set()
 
+    monkeypatch.setattr(runner, "recover_expired_jobs", lambda *args: 0)
     monkeypatch.setattr(runner, "process_one", unavailable)
     monkeypatch.setattr(runner, "sleep_unless", record_wait)
     monkeypatch.setattr(runner, "record_heartbeat", lambda *args: True)
@@ -448,3 +452,35 @@ def test_the_first_outage_backoff_also_respects_a_short_heartbeat_interval(
         runner.close_worker(ctx)
 
     assert delays == [0.5, 0.5, 0.5, 0.5]  # Never above the heartbeat interval, even the first.
+
+
+def test_recovery_failure_backs_off_and_retries_before_claiming(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    ctx = runner.open_worker(settings(), "recover-outage")
+    events: list[str] = []
+
+    def recover(*args: object) -> int:
+        events.append("recover")
+        if events.count("recover") == 1:
+            raise OperationalError("SELECT", None, Exception("down"))
+        return 0
+
+    def wait(event: threading.Event, seconds: float) -> bool:
+        events.append("backoff")
+        return False
+
+    def process(context: runner.WorkerContext) -> bool:
+        events.append("claim")
+        context.stop.set()
+        return False
+
+    monkeypatch.setattr(runner, "recover_expired_jobs", recover)
+    monkeypatch.setattr(runner, "sleep_unless", wait)
+    monkeypatch.setattr(runner, "process_one", process)
+    monkeypatch.setattr(runner, "beat", lambda *args: None)
+    try:
+        runner.run_loop(ctx, exit_when_idle=True)
+    finally:
+        runner.close_worker(ctx)
+    assert events == ["recover", "backoff", "recover", "claim"]

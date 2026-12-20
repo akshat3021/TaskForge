@@ -2,13 +2,14 @@
 
 A background job processing engine on PostgreSQL, built to study concurrency control, crash recovery and reliable delivery.
 
-**Status: Phase 2B (worker execution and monitoring), accepted for checkpoint. Jobs can be submitted and executed by independent workers. Jobs abandoned by a crashed worker are not recovered yet.** See [PROJECT_STATE.md](PROJECT_STATE.md).
+**Status: Phase 2C.1 (expired-lease recovery), accepted on Windows. Watchdog implementation is next.** See [PROJECT_STATE.md](PROJECT_STATE.md).
 
 | Implemented | Planned (not built) |
 |---|---|
-| Job submission, idempotency, queries | Recovery of abandoned jobs, watchdog |
-| Workers: claim, run, lease renewal, retries, dead-letter | Recovery of abandoned jobs (2C) |
-| Worker heartbeats and `GET /api/v1/workers` health | Watchdog (2C) |
+| Job submission, idempotency, queries | API key authentication |
+| Workers: claim, run, lease renewal, retries, dead-letter | Watchdog (2C.2) |
+| Worker heartbeats and `GET /api/v1/workers` health | Metrics |
+| Expired-lease recovery | Monitoring dashboard |
 | Validated configuration, JSON logging | API keys, quotas, rate limits |
 | Unit and PostgreSQL integration tests, CI definition | Monitoring dashboard and benchmarks |
 
@@ -150,9 +151,9 @@ Report any deviation (for example `uv run` exiting before the worker has finishe
 Invoke-RestMethod "http://127.0.0.1:8000/api/v1/workers?health=OFFLINE"
 ```
 
-OFFLINE only means the heartbeat is old. The worker may still hold an unexpired lease, and **nothing recovers its job** until Phase 2C. A killed worker stays `ACTIVE` (never `STOPPED`).
+OFFLINE only means the heartbeat is old. The worker may still hold an unexpired lease, and recovery only occurs after the lease expires. A killed worker stays `ACTIVE` (never `STOPPED`).
 
-A job whose task type is not in a worker's `TASKFORGE_ENABLED_TASKS` stays queued. A job abandoned by a killed worker stays `RUNNING` until Phase 2C.
+A job whose task type is not in a worker's `TASKFORGE_ENABLED_TASKS` stays queued. An abandoned attempt stays `RUNNING` until its lease expires and a regular worker executes a recovery pass. It is then retried with backoff or dead-lettered if the attempt budget is exhausted. Recovery runs at startup and between attempts every 5 s by default (up to 10 candidates per pass). It never revives a worker or guarantees exactly-once side effects. All-busy or stopped workers delay recovery; `--once` does not perform maintenance. The watchdog remains unimplemented.
 
 ## Documentation
 

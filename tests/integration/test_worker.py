@@ -226,7 +226,7 @@ def test_losing_ownership_cancels_the_handler_and_discards_its_result(
         assert not thread.is_alive()
         assert time.monotonic() - started < 10  # Cancelled well before the 30 s sleep ended.
 
-    job = job_row(database, job_id)  # Abandoned: only Phase 2C recovery will resolve it.
+    job = job_row(database, job_id)  # This single-cycle call does not run recovery.
     assert job.status == "RUNNING"
     assert attempts_of(database, job_id)[0].finished_at is None
     assert [e.event_type for e in events_of(database, job_id)] == ["CLAIMED"]
@@ -698,49 +698,35 @@ FAST_HEARTBEAT = {
 }
 
 
-def test_a_killed_worker_turns_offline_and_its_job_is_left_exactly_as_it_was(
+def test_a_killed_worker_turns_offline_and_its_expired_job_is_recovered(
     database: sessionmaker[Session], spawn: Any
 ) -> None:
     env = worker_env(FAST_HEARTBEAT)
-    job_id = add_job(database, "demo.sleep", payload={"seconds": 30})
+    job_id = add_job(database, "demo.sleep", payload={"seconds": 30}, max_attempts=1)
     victim = spawn("--name", "victim", env=env)
     wait_for(lambda: job_row(database, job_id).status == "RUNNING", timeout=60)
-    claimed = job_row(database, job_id)
-
-    # Kill promptly, without spending the handler's runtime starting another process.
     victim.kill()
     victim.communicate(timeout=30)
     wait_for(lambda: by_name(health_of(database), "victim")[0].health == "OFFLINE", timeout=30)
 
-    # A renewal may have committed before the kill. Freeze the baseline only after death.
+    # No live recoverer exists yet. Freeze the baseline after the victim has died.
     before = job_row(database, job_id)
-    assert (before.status, before.worker_id, before.lease_token, before.attempt_deadline_at) == (
-        "RUNNING",
-        claimed.worker_id,
-        claimed.lease_token,
-        claimed.attempt_deadline_at,
-    )
+    assert before.status == "RUNNING"
+    assert by_name(health_of(database), "victim")[0].current_job_id == job_id
 
     spawn("--name", "survivor", env=env)
-    seen: set[Any] = set()
-    wait_for(lambda: distinct_heartbeats(database, "survivor", seen) >= 4, timeout=60)
-
+    # Let the real lease expire naturally. Do not depend on startup/heartbeat timing.
+    wait_for(lambda: job_row(database, job_id).status == "DEAD_LETTER", timeout=90)
     workers = health_of(database)
     victim_row, survivor_row = by_name(workers, "victim")[0], by_name(workers, "survivor")[0]
     assert (victim_row.shutdown_state, victim_row.health) == ("ACTIVE", "OFFLINE")
     assert (survivor_row.shutdown_state, survivor_row.health) == ("ACTIVE", "ONLINE")
-    assert victim_row.current_job_id == job_id
-    # Startup can outlast the lease on a slow machine. Both validity cases are checked
-    # deterministically by the worker-health API integration tests.
-    assert victim_row.current_job_lease_valid is not None
-
-    # The survivor has polled repeatedly, but Phase 2B must not recover or mutate the job.
-    after = job_row(database, job_id)
-    assert {c.name: getattr(after, c.name) for c in Job.__table__.columns} == {
-        c.name: getattr(before, c.name) for c in Job.__table__.columns
-    }
-    assert [a.finished_at for a in attempts_of(database, job_id)] == [None]
-    assert [e.event_type for e in events_of(database, job_id)] == ["CLAIMED"]
+    assert victim_row.current_job_id is None
+    [attempt] = attempts_of(database, job_id)
+    assert attempt.worker_id == before.worker_id
+    assert attempt.finished_at >= before.lease_expires_at
+    assert attempt.outcome in {"LEASE_EXPIRED", "DEADLINE_EXCEEDED"}
+    assert [e.event_type for e in events_of(database, job_id)] == ["CLAIMED", "DEAD_LETTERED"]
 
     spawn("--name", "victim", env=env)  # A restart is a new identity.
     wait_for(lambda: len(by_name(health_of(database), "victim")) == 2, timeout=60)

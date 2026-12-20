@@ -3,7 +3,7 @@
 Before implementing any phase, read `PROJECT_STATE.md`, `ARCHITECTURE.md` and the relevant records in `docs/adr/`.
 
 ## Roles
-Claude Code implements. ChatGPT supervises and reviews. The project owner gives final approval. No work on the next phase starts without supervisor approval.
+ChatGPT implements and reviews in the project conversation. Claude Code or Codex may implement only if the owner explicitly switches agents. The project owner gives final approval. No work on the next phase starts without supervisor approval.
 
 ## Working tree
 - One coding agent modifies a working tree at a time.

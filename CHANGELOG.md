@@ -62,3 +62,8 @@ No releases yet.
 ### Phase 2B checkpoint (2026-12-20)
 - Tests: replaced a nanosecond timer assumption with a controlled clock; the crash test now captures its comparison snapshot after termination and checks all job fields while another worker polls.
 - Recorded the owner's Windows verification (424 passing tests, 2 platform skips) and manual smoke-test results, including the unconfirmed lease on a 30 s attempt. No production code changes in these two test fixes.
+
+### Added (Phase 2C.1)
+- Recover expired leases in bounded passes from the regular worker loop, atomically closing the attempt and scheduling a retry or dead-lettering.
+- PostgreSQL recovery regression scenarios and a scheduling/backoff unit test.
+- Owner verification: 249 unit and 185 integration tests passed (2 POSIX skips); live process crash was recovered by another worker. One intermittent renewal test failure passed three targeted reruns and the final full suite; root cause remains unresolved.

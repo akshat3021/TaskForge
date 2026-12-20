@@ -49,6 +49,8 @@ class Settings(BaseSettings):
     worker_poll_max_seconds: float = Field(default=2, gt=0, le=60)
     worker_control_statement_timeout_ms: int = Field(default=4000, ge=100, le=60_000)
     worker_control_join_timeout_seconds: float = Field(default=15, gt=0, le=120)
+    worker_recovery_interval_seconds: float = Field(default=5, gt=0, le=60)
+    worker_recovery_batch_size: int = Field(default=10, ge=1, le=100)
     worker_heartbeat_interval_seconds: float = Field(default=5, gt=0, le=60)
     # A worker whose heartbeat is this old is reported OFFLINE (observation only).
     worker_offline_threshold_seconds: float = Field(default=15, gt=0, le=600)

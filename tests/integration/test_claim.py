@@ -230,7 +230,7 @@ def test_an_unacknowledged_claim_commit_never_runs_the_handler(
             runner.process_one(ctx)
 
     assert ran == []
-    job = job_row(database, job_id)  # The claim did commit: abandoned until Phase 2C recovery.
+    job = job_row(database, job_id)  # The claim did commit: abandoned until a recovery pass.
     assert (job.status, job.attempt_count) == ("RUNNING", 1)
     assert len(attempts_of(database, job_id)) == 1
 

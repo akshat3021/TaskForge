@@ -1,5 +1,55 @@
 # Test report
 
+## Phase 2C.1 checkpoint — owner Windows verification (2026-12-20)
+
+Owner-reported Windows 10, Python 3.12.10, PostgreSQL 17.12. The source was changed only for Ruff formatting and a shortened comment after the initial patch; no application logic or test assertions changed.
+
+| Check | Result |
+|---|---|
+| Ruff lint / format / diff whitespace | Passed; 72 Python files formatted |
+| Unit suite | **249 passed**, 76.04 s |
+| Initial full integration suite | 184 passed, 1 failed, 2 skipped, 243.81 s |
+| Targeted renewable-lease test reruns | 3/3 passed, 6.96 / 4.69 / 4.91 s |
+| Final full integration suite | **185 passed, 2 skipped**, 175.52 s |
+| Total final automated passes | **434**, 2 expected POSIX skips |
+| Live forced worker crash and retry | Passed, evidence below |
+
+The initial failure was `test_a_handler_longer_than_the_lease_finishes_because_the_control_thread_renews`: a 3.5 s sleep with a 2 s renewable lease remained RUNNING after the worker logged ownership lost; outcome discarded. The isolated test passed three times and the complete suite passed on rerun with INFO logging. No timing setting, assertion or fencing rule was changed. Root cause remains unresolved; scheduling or DB latency are possibilities, not established facts. The earlier Phase 2B live ownership loss is also recorded below.
+
+### Live recovery
+
+Two preliminary manual submissions finished normally on the first attempt; neither established crash recovery. For the successful trial, the owner submitted a new `demo.sleep` job (30 s, maximum 2 attempts), polled until RUNNING, and forcibly terminated the victim process tree. The API showed RUNNING, attempt count 1, no result immediately afterward. No database edits or resubmission were needed.
+
+Job ID: `caf024d2-83c1-4a46-b6a5-4bf85eddc511`.
+
+| Attempt | Worker instance | Started UTC | Finished UTC | Outcome |
+|---|---|---|---|---|
+| 1 | a31cc879-af69-42ff-8614-92d7585deb4f | 10:29:16.165228 | 10:30:11.898451 | LEASE_EXPIRED |
+| 2 | ee830b77-4fbc-4033-aeab-3b12c6daf101 | 10:30:13.457701 | 10:30:43.515756 | SUCCEEDED |
+
+API events in order: SUBMITTED, CLAIMED, RETRY_SCHEDULED (reason lease_expired, delay 1.118 s), CLAIMED, SUCCEEDED. Attempt 1's recorded duration was 55.733 s (claim to recovery, **not** measured handler runtime or recovery latency after expiry). Attempt 2 lasted 30.058 s. Distinct worker IDs confirm reassignment. This is a functional smoke test, not a benchmark or exactly-once guarantee.
+
+The supervisor verified the documentation patch against the saved Phase 2C.1 implementation snapshot. Independent Linux runtime, remote CI and Docker have not been verified for 2C.1. Watchdog execution is the next phase.
+
+## Phase 2C.1 — original sandbox implementation checks (2026-12-20)
+
+Baseline: owner's pushed `4b70162` / tag `phase-2b` (reported and shown in screenshot); the implementation uses the matching checkpoint export, not a private GitHub clone. Previous Windows verification is below.
+
+| Check | Result |
+|---|---|
+| Lock check (offline) | Passed: 35 packages |
+| Python 3.12 compilation of application and tests | Passed |
+| Git diff whitespace | Passed |
+| Locked sync | Blocked: required wheels absent from cache; network restricted |
+| Ruff lint / format | NOT RUN: locked tooling unavailable |
+| Unit suite | NOT RUN |
+| PostgreSQL 17 integration suite | NOT RUN: database server and runtime dependencies unavailable |
+| Windows / CI / Docker / live recovery | NOT RUN |
+
+New integration scenarios (nine collected cases) cover recovery/retry and stale-token fencing, deadline and lease expiry with exhausted budget, health independence, bounded concurrent recovery, locked-row skipping, inconsistent history, startup recovery and event failure rollback. A new isolated unit case covers database failure/backoff before claiming. The previous process-crash test now expects the survivor to recover the expired attempt, not preserve it indefinitely. Expected totals if all pass: 249 unit, 187 integration collected (185 passing and two POSIX skips on Windows). These are expectations, not measured results.
+
+Run the targeted recovery module first, then all tests against the marked disposable PostgreSQL 17 database. Check a live abandoned job in the development database with a normal worker process, not `--once`. Verify history and the final state; stop the worker before committing. Watchdog and hard-termination tests belong to 2C.2.
+
 ## Phase 2B checkpoint — owner Windows verification (2026-12-20)
 
 Owner-reported Windows 10 build 19045 runs. The supervisor reviewed the patches and exercised isolated control-flow simulations, not a full local PostgreSQL suite.
