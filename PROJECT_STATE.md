@@ -1,9 +1,9 @@
 # Project state
 
-**Status: PHASE_3A2_VERIFIED_AWAITING_CHECKPOINT** · Checkpoint review: 2026-12-21
+**Status: PHASE_3B_MONITORING_BACKEND_VERIFIED_AWAITING_CHECKPOINT** · Checkpoint review: 2026-12-21
 
 ## Phase history
-Phases 0 to 2C.2 accepted for checkpoint; Phase 2 is complete. Phase 3A.1 runtime verification and Git checkpoint complete (ef71569, phase-3a1); 3A.2 runtime accepted on owner Windows; commit/tag/push pending. Phase 2A was verified on the owner's Windows laptop, committed as `dee6b40` and pushed.
+Phases 0 to 2C.2 accepted for checkpoint; Phase 2 is complete. Phase 3A.1 runtime verification and Git checkpoint complete (ef71569, phase-3a1); 3A.2 accepted and pushed as a5f4a1c (phase-3a2); Phase 3B monitoring backend accepted on owner Windows; Git checkpoint pending. Phase 2A was verified on the owner's Windows laptop, committed as `dee6b40` and pushed.
 
 ## Approved scope
 Phase 2B plus TF-009 to TF-012 and two Windows-specific test corrections; Phase 2B checkpoint `4b70162`, tag `phase-2b`, pushed and clean (owner screenshot). Phase 2C.1 implements expired-lease recovery and was pushed as `826285d` with tag `phase-2c1` (owner screenshot). Phase 2C.2 implements the execution watchdog and is accepted on the owner's Windows evidence; pushed as `8785a11` with tag `phase-2c2` and clean working tree (owner screenshot). Phase 3A is split into 3A.1 authentication and 3A.2 abuse controls, to keep acceptance gates focused. Implementation and review now take place in the supervising ChatGPT conversation. Handoff documentation commit `f6bbeb4` was pushed to main and clean (owner Git output). Owner resumed on 2026-12-21.
@@ -22,7 +22,7 @@ One short-lived watchdog thread per handler uses the pre-claim monotonic deadlin
 
 ## Phase 3A.1 implementation
 
-Project API keys use a 128-bit random public identifier plus a 256-bit random secret, SHA-256 digest storage, constant-time digest comparison, 90-day default expiry and idempotent revocation. Trusted operator CLI creates projects, issues and revokes keys. All job routes derive project identity from an uncached Bearer authentication check. Unknown, invalid, expired and revoked credentials return the same 401. Project credentials cannot see the global worker endpoint. Existing local-only tests explicitly enable trusted local mode; default authentication is on. No schema or dependency change. Production routes remain disabled. Rate limits and quotas are implemented in the 3A.2 implementation below; operator authorization is pending.
+Project API keys use a 128-bit random public identifier plus a 256-bit random secret, SHA-256 digest storage, constant-time digest comparison, 90-day default expiry and idempotent revocation. Trusted operator CLI creates projects, issues and revokes keys. All job routes derive project identity from an uncached Bearer authentication check. Unknown, invalid, expired and revoked credentials return the same 401. Project credentials cannot see the global worker endpoint. Existing local-only tests explicitly enable trusted local mode; default authentication is on. No schema or dependency change. Production routes remain disabled. Rate limits and quotas are implemented in the 3A.2 implementation below; Phase 3B adds verified local operator authorization for monitoring.
 
 ## Verification
 **Owner, Windows 10, Phase 3A.1 (2026-12-21):** Python 3.12.10, PostgreSQL integration against the disposable database. Ruff lint passed; initial format check identified one line wrapping correction in `taskforge/api/jobs.py` (no logic change). Targeted authentication unit: 18 passed (19.73 s); full unit: 274 passed (76.69 s); targeted PostgreSQL: 7 passed (44.93 s); full integration: 195 passed, 2 POSIX skips (260.86 s). Total 469 passes. Diff whitespace passed. Live CLI-created project/key authorized `math.sum` submission and detail retrieval (same job, QUEUED); CLI revocation returned Revoked and subsequent authenticated list returned 401. Manual missing-key and readiness response outputs were not supplied; missing-key denial is covered by unit tests. Final Ruff format output was not supplied. The owner subsequently confirmed commit/tag/push (ef71569, phase-3a1). Remote CI and Docker are unverified.
@@ -87,10 +87,31 @@ Initial targeted test setup failed due to unset test URL; corrected by setting i
 Tests are functional verification, not benchmarks. Implementer runtime NOT RUN due to unavailable
 locked dependencies. Remote CI and Docker remain unverified.
 
+## Phase 3B monitoring backend verified — 2026-12-21
+Opt-in local-only monitoring credential (tfo_ plus 256-bit random secret) configured
+via SecretStr, digest-only in app state, separate from project keys. Read-only GET
+overview, workers, job summaries and attempt summaries; no payloads, results,
+error strings or lease tokens. Consistent PostgreSQL snapshots, bounded list pages.
+24-hour counts and mean successful-attempt duration; first-claim delay includes scheduled
+waiting. No migration, dependencies, persisted metrics, frontend or scheduler changes.
+
+**Owner Windows verification (2026-12-21):** lock check resolved 35 packages (3 ms);
+Ruff lint and format passed (87 files); 302 unit passes (47.66 s); 211 PostgreSQL
+integration passes, 2 platform skips (286.54 s); diff whitespace passed. Total
+513 passes. Initial targeted monitoring setup produced six PostgreSQL connection
+timeout errors; full suite subsequently passed, without a code fix, cause unconfirmed.
+Live authenticated overview, workers and jobs returned real data: 13 total jobs
+(1 queued, 11 succeeded, 1 dead-letter), 11 worker records (0 online, 5 offline,
+6 stopped). Jobs pagination limit 5, has_more true. Empty 24-hour duration metrics
+were null. Attempt inspection is covered by integration tests; no manual live
+attempt request reported. Implementer runtime, remote CI and Docker not run.
+
 ## Next proposed task
-Commit and push Phase 3A.2, annotate tag phase-3a2 and confirm clean tree and remote synchronization.
-Then begin Phase 3B metrics and read-only monitoring dashboard, with operator authorization.
-No Phase 3B implementation has begun.
+Apply documentation-only checkpoint patch, commit and push Phase 3B monitoring
+backend, annotate tag phase-3b-monitoring, confirm clean synchronized working tree.
+Then implement and verify the React/TypeScript/Vite dashboard. Full Phase 3B is
+not accepted until the dashboard passes its own verification.
 
 ## Blockers
-Phase 3A.2 runtime accepted; Git checkpoint pending. Public exposure blocked on unauthenticated abuse protection, operator authorization, retention and release verification.
+Backend Git checkpoint pending. Public exposure remains blocked on unauthenticated
+abuse protection, production operator lifecycle, retention and release verification.

@@ -1,6 +1,6 @@
 # Roadmap
 
-Current: Phases 0 to 2C.2 accepted; Phase 2 checkpoint pushed as `8785a11` (tag `phase-2c2`). Phase 3A.1 accepted and pushed as `ef71569` (tag `phase-3a1`). 3A.2 runtime accepted on owner Windows; commit/tag/push pending, then 3B. See PROJECT_STATE.md for the remaining runtime limitations.
+Current: Phases 0 to 2C.2 accepted; Phase 2 checkpoint pushed as `8785a11` (tag `phase-2c2`). Phase 3A.1 accepted and pushed as `ef71569` (tag `phase-3a1`). 3A.2 accepted and pushed as a5f4a1c (phase-3a2). Phase 3B backend runtime verified on owner Windows; Git checkpoint pending, dashboard UI follows. See PROJECT_STATE.md for the remaining runtime limitations.
 
 Each phase needs the previous one accepted by the supervisor. Acceptance always includes passing checks, updated documentation and honest reporting. Do not renumber without approval.
 

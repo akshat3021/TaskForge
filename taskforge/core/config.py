@@ -34,6 +34,8 @@ class Settings(BaseSettings):
     database_url: SecretStr | None = None
     # Opt out only for a trusted, loopback development instance.
     api_auth_required: bool = True
+    # Optional, separate local monitoring credential. Never a project key.
+    operator_token: SecretStr | None = None
     api_max_active_jobs: int = Field(default=1000, ge=1, le=100_000)
     api_requests_per_minute: int = Field(default=120, ge=1, le=100_000)
     # Comma-separated task types that may be submitted. Nothing is enabled by default.
@@ -59,6 +61,13 @@ class Settings(BaseSettings):
     worker_heartbeat_interval_seconds: float = Field(default=5, gt=0, le=60)
     # A worker whose heartbeat is this old is reported OFFLINE (observation only).
     worker_offline_threshold_seconds: float = Field(default=15, gt=0, le=600)
+
+    @field_validator("operator_token")
+    @classmethod
+    def validate_operator_token(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is not None and not re.fullmatch(r"tfo_[0-9a-f]{64}", value.get_secret_value()):
+            raise ValueError("operator token must be tfo_ followed by 64 lowercase hex digits")
+        return value
 
     @model_validator(mode="after")
     def check_worker_timing(self) -> "Settings":

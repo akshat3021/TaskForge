@@ -394,3 +394,30 @@ remain unchanged; strict ordering and starvation freedom are not guaranteed.
 Future jobs consume quota, and retries retain it. Do not implement ageing or
 tenant-weighted scheduling without Phase 4 workload evidence. Public exposure
 still needs unauthenticated abuse controls, operator authorization and retention.
+
+
+### Phase 3B backend — read-only monitoring
+
+The operator credential has a disjoint format from project keys. Configuration
+is opt-in, local/test routes only, and the SHA-256 digest is compared before any
+database access. No rate-limit/project budget bypass for project endpoints and
+no global access for project keys. Only high-entropy generated secrets are
+appropriate; rotating the single local token requires restart. Existing trusted
+local worker listing is unchanged.
+
+Overview uses REPEATABLE READ plus PostgreSQL read-only transaction mode and a
+single database clock sample. Grouped counts distinguish due and future waiting
+jobs, expired ownership, worker health, terminal job outcomes in a trailing
+24-hour window and attempt statistics. Mean successful attempt duration is based
+on finished successful attempts; first-claim latency starts at job creation
+(includes scheduled wait). Null means no applicable observations. Bounded job
+and attempt pages select metadata fields only. No arbitrary SQL, mutation routes,
+payloads, error messages or lease tokens. Synchronous requests run in FastAPI's
+threadpool and release sessions after response construction. Per-request
+snapshots do not guarantee consistency across pages or endpoints.
+
+Historical aggregates may scan tables; existing database timeouts apply. No
+metrics collector, additional connection pool or migration. Dashboard will poll
+these endpoints only after backend verification, without bundling privileged
+credentials. Full production operator identity, expiry/revocation, audit, and
+unauthenticated abuse defenses remain outside this local-only increment.

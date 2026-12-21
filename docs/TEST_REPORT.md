@@ -1,5 +1,24 @@
 # Test report
 
+## Phase 3B monitoring backend — owner Windows verification (2026-12-21)
+
+Baseline owner Git a5f4a1c, phase-3a2 (282 unit, 205 integration passes and 2 skips). Python compilation, lock check offline and diff whitespace passed. Locked sync blocked by unavailable uvicorn 0.55.0 wheel; Implementer Ruff, pytest and live API NOT RUN here. No migration or dependency changes. Owner Windows evidence:
+
+| Check | Observed result |
+|---|---|
+| Initial targeted integration | 6 setup errors, PostgreSQL connection timeout |
+| Full PostgreSQL integration | 211 passed, 2 skipped, 286.54 s |
+| Full unit | 302 passed, 47.66 s |
+| Lock check | 35 packages, 3 ms |
+| Ruff lint | All checks passed |
+| Ruff format | 87 files already formatted |
+| Diff whitespace | Passed |
+| Total full-suite passes | 513 |
+
+Initial connection timeout cause unresolved; the subsequent full run passed without a source correction. Targeted monitoring cases are included in the full integration total.
+
+Live operator API verification: 2026-12-21 13:48:47 UTC snapshot: 1 queued/due, 0 running, 0 retry-wait, 11 succeeded, 1 dead-letter, 0 scheduled or expired-running; 0 online, 5 offline, 6 stopped. No applicable 24-hour completion or duration observations, so averages are null. Worker listing returned 11 records; jobs listing returned 5 records and has_more true. No raw payloads, results or error messages were returned by the job metadata list. Manual attempt-history request not reported; integration tests cover it. No token values are recorded. No benchmarks, remote CI or Docker execution claimed. Dashboard not yet implemented; Git checkpoint pending.
+
 ## Phase 3A.2 — owner Windows verification (2026-12-21)
 
 Baseline owner checkpoint: ef71569, phase-3a1 (274 unit, 195 integration passed, two POSIX skips). Python compilation, offline lock check and patch whitespace passed. Locked sync is blocked by the missing cached psycopg 3.3.9 wheel; Implementer Ruff, pytest and migration execution NOT RUN; owner Windows verification follows. Remote CI remains NOT RUN. Eight new unit cases and ten new PostgreSQL integration cases cover configuration, quota states, concurrency, tenant separation, rate-window reset, shared keys/instances and additive migration. Windows owner output confirms expected totals: 282 unit and 207 integration collected (205 passes, two expected platform skips).
@@ -18,7 +37,7 @@ Baseline owner checkpoint: ef71569, phase-3a1 (274 unit, 195 integration passed,
 | Diff whitespace | Passed |
 | Total full-suite passes | 487 (targeted tests not double-counted) |
 
-Python 3.12.10, native Windows; runtime evidence supplied by owner, not independently executed by implementer. Targeted tests confirm quota replay/conflict semantics, active and terminal capacity states, concurrent job and request admissions and shared limits across keys/API instances. No manual API smoke result, performance benchmark, remote CI run or Docker run claimed. Git checkpoint pending.
+Python 3.12.10, native Windows; runtime evidence supplied by owner, not independently executed by implementer. Targeted tests confirm quota replay/conflict semantics, active and terminal capacity states, concurrent job and request admissions and shared limits across keys/API instances. No manual API smoke result, performance benchmark, remote CI run or Docker run claimed. Owner subsequently confirmed a5f4a1c and phase-3a2 pushed.
 
 
 ## Phase 3A.1 — owner Windows verification (2026-12-21)

@@ -2,15 +2,15 @@
 
 A background job processing engine on PostgreSQL, built to study concurrency control, crash recovery and reliable delivery.
 
-**Status: Phase 3A.2 limits verified on owner Windows; Git checkpoint pending.** See [PROJECT_STATE.md](PROJECT_STATE.md).
+**Status: Phase 3A.2 accepted at a5f4a1c; Phase 3B monitoring backend verified on owner Windows; checkpoint pending.** See [PROJECT_STATE.md](PROJECT_STATE.md).
 
 | Implemented | Planned (not built) |
 |---|---|
 | Job submission, idempotency, queries; project API keys; queue quotas and rate limits | Unauthenticated abuse controls and retention |
 | Workers: claim, run, lease renewal, retries, dead-letter | Deployment restart policy |
-| Worker heartbeats and `GET /api/v1/workers` health | Metrics |
+| Worker heartbeats and `GET /api/v1/workers` health; operator monitoring metrics | Dashboard UI |
 | Expired-lease recovery; handler watchdog | Monitoring dashboard |
-| Validated configuration, JSON logging | Operator authorization for global monitoring |
+| Validated configuration, JSON logging; local operator authentication | Production operator lifecycle |
 | Unit and PostgreSQL integration tests, CI definition | Monitoring dashboard and benchmarks |
 
 ## Setup
@@ -210,3 +210,33 @@ A job whose task type is not in a worker's `TASKFORGE_ENABLED_TASKS` stays queue
 - [ROADMAP.md](ROADMAP.md), [CHANGELOG.md](CHANGELOG.md)
 - [docs/TEST_REPORT.md](docs/TEST_REPORT.md), [docs/BENCHMARKS.md](docs/BENCHMARKS.md)
 - [AGENTS.md](AGENTS.md): engineering rules for coding agents
+
+
+## Local operator monitoring (Phase 3B backend)
+
+Generate a new local operator token (do not reuse a project key):
+
+```cmd
+uv run --locked python -c "import secrets; print('tfo_' + secrets.token_hex(32))"
+```
+
+Add the generated value as `TASKFORGE_OPERATOR_TOKEN` in your ignored .env file,
+then restart the API bound to 127.0.0.1. No monitoring routes are registered without
+a configured token, or in production. Supply it in the Authorization Bearer header.
+Do not put it into frontend source, URLs, logs or screenshots. Rotate by replacing
+the environment value and restarting every API process. One trusted local operator
+credential only; no remote key management, expiry or per-operator audit trail.
+
+| GET endpoint | Purpose |
+|---|---|
+| /api/v1/monitoring/overview | Job counts, due/future waiting work, expired RUNNING leases, worker health, trailing 24-hour outcomes and mean durations |
+| /api/v1/monitoring/workers | Existing bounded worker health listing, available to operator in authenticated mode |
+| /api/v1/monitoring/jobs | Metadata-only job page, optional status and project_id filters |
+| /api/v1/monitoring/jobs/{job_id}/attempts | Metadata-only attempt page |
+
+The mean submission-to-first-claim duration includes intentional scheduling delay;
+it is not runnable-queue latency. Empty averages are null, and no rate or duration
+is a throughput benchmark. Counts use a short read-only snapshot per request.
+Pages are bounded, but aggregate queries may scan historical rows; use moderate
+polling (10 seconds or slower) and benchmark before exposing at scale. No dashboard
+UI yet; it follows the backend Git checkpoint.

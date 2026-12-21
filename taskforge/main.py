@@ -1,5 +1,6 @@
 """API application factory. Run with `uvicorn --factory taskforge.main:create_app`."""
 
+import hashlib
 import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -11,7 +12,7 @@ from sqlalchemy import Engine
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import sessionmaker
 
-from taskforge.api import jobs, workers
+from taskforge.api import jobs, monitoring, workers
 from taskforge.api.errors import register_error_handlers
 from taskforge.core.config import Settings
 from taskforge.core.logging import configure_logging
@@ -84,6 +85,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.sessions = sessionmaker(engine, expire_on_commit=False) if engine else None
     app.state.enabled_tasks = settings.enabled_tasks
     app.state.api_auth_required = settings.api_auth_required
+    app.state.operator_digest = (
+        hashlib.sha256(settings.operator_token.get_secret_value().encode("ascii")).digest()
+        if settings.operator_token is not None
+        else None
+    )
     app.state.api_max_active_jobs = settings.api_max_active_jobs
     app.state.api_requests_per_minute = settings.api_requests_per_minute
     app.state.worker_offline_after = settings.worker_offline_threshold_seconds
@@ -96,9 +102,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         tags=["health"],
         responses={503: {"model": Readiness}},
     )
-    # Production remains closed until abuse controls and operator authorization are ready.
+    # Production remains closed until security and release gates are complete.
     if settings.environment in ("local", "test"):
         app.include_router(jobs.router)
+        if app.state.operator_digest is not None:
+            app.include_router(monitoring.router)
         if not settings.api_auth_required:
             logger.warning("trusted local mode: API authentication disabled")
             app.include_router(workers.router)

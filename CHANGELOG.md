@@ -89,3 +89,12 @@ No releases yet.
 - Keep production routes closed; scheduling ordering unchanged pending benchmarks.
 - Phase 3A.1 accepted checkpoint: ef71569, phase-3a1.
 - Owner Windows verification: 282 unit and 205 integration passes, 2 platform skips; migration 0002 at head, no drift, lock/lint/format and diff checks passed. Git checkpoint pending.
+
+
+### Phase 3B backend — owner Windows verified
+- Local opt-in operator authorization, distinct from project API keys.
+- Read-only snapshot overview and metadata-only monitoring endpoints for jobs,
+  attempts and workers, no new migration or dependencies.
+- Phase 3A.2 owner Git checkpoint confirmed: a5f4a1c, phase-3a2.
+- Dashboard UI follows backend verification.
+- Owner verification: 302 unit, 211 PostgreSQL integration passes (2 skips), lock/lint/format/diff checks and live overview, worker and job endpoints passed. Git checkpoint pending.

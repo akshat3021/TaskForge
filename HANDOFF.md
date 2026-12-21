@@ -2,9 +2,9 @@
 
 **Owner:** Akshat Aswal
 **Last confirmed update:** 2026-12-21
-**Work status:** ACTIVE — Phase 3A.2 accepted on Windows evidence; owner Git checkpoint pending.
-**Last accepted source checkpoint:** `ef71569`, tag `phase-3a1`, branch `main` (owner Git output).
-**Latest verified implementation:** Phase 3A.2 (quotas and rate limits), verified on owner Windows. Commit/tag/push pending. Do not advance to 3B until checkpoint confirmed.
+**Work status:** ACTIVE — Phase 3B monitoring backend accepted on owner Windows; Git checkpoint pending. Dashboard not yet implemented.
+**Last accepted source checkpoint:** `a5f4a1c`, tag `phase-3a2`, branch `main` (owner Git output).
+**Latest verified implementation:** Phase 3B monitoring backend verified on owner Windows, Git checkpoint pending. Last pushed checkpoint remains a5f4a1c (Phase 3A.2). UI follows checkpoint confirmation.
 
 ## 1. Start here in a new chat or agent session
 
@@ -63,8 +63,8 @@ adoption, exactly-once execution, or measured throughput.
 | 2C.1 | Transactional expired-lease recovery | 826285d (phase-2c1) |
 | 2C.2 | Watchdog and hung-handler process termination | 8785a11 (phase-2c2) |
 | 3A.1 | Project API keys and tenant isolation | ef71569 (phase-3a1) |
-| 3A.2 | Resource quotas and rate limiting, scheduling review | Runtime accepted; commit and tag pending |
-| 3B | Metrics, operator monitoring and developer dashboard | Not started |
+| 3A.2 | Resource quotas and rate limiting, scheduling review | a5f4a1c (phase-3a2) |
+| 3B | Metrics, operator monitoring and developer dashboard | Backend runtime accepted; Git checkpoint and UI pending |
 | 4 | Security review, fault simulation, reproducible benchmarking | Not started |
 | 5 | Deployment and public release | Not started |
 | 6 | Resume integration and interview preparation | Not started |
@@ -112,7 +112,7 @@ Total 487 passes (targeted cases included in full suite). Lock check resolved
 Development database is at 0002 (head); Alembic check reports no drift.
 Initial targeted run failed setup because the test database URL was unset;
 after setting it, all nine passed. Implementer runtime remains NOT RUN.
-Commit/tag/push confirmation is next; Phase 3B has not started.
+Owner confirmed commit a5f4a1c, tag phase-3a2 pushed, clean main synchronized with origin. Phase 3B monitoring backend is implemented and runtime verified on owner Windows.
 
 ## 4. Architecture and code map
 
@@ -191,11 +191,18 @@ git diff --check
 For local API/worker usage see README.md. Bind to 127.0.0.1 only; no reverse
 proxy or public exposure. PostgreSQL can run natively; Docker is optional.
 
-Phase 3A.2 runtime accepted: 282 unit and 205 integration passes, two platform
-skips. Owner should apply the documentation-only checkpoint patch, inspect,
-commit, tag phase-3a2 and push. Confirm Git output before beginning Phase 3B
-(metrics and a read-only monitoring dashboard with operator authorization).
-Public exposure, operator access, retention and benchmarking remain pending.
+Phase 3B monitoring backend accepted on owner evidence (2026-12-21):
+302 unit passes (47.66 s), 211 full PostgreSQL integration passes and 2 skips
+(286.54 s), 513 full-suite passes total. Lock check resolved 35 packages (3 ms);
+Ruff lint passed, 87 files formatted, diff whitespace passed. Initial targeted
+integration setup had six connection timeout errors; subsequent full suite passed,
+cause unconfirmed. Live operator overview, workers and jobs requests returned real
+data: 1 queued, 11 succeeded, 1 dead-letter, 0 online, 5 offline, 6 stopped;
+jobs page limit 5, has_more true. No manual attempt-history request claimed.
+Apply documentation-only checkpoint patch, commit, tag phase-3b-monitoring and push.
+Confirm Git output; then implement React/TypeScript/Vite UI. All operator routes
+remain local-only, read-only, opt-in; production operator lifecycle, retention,
+public exposure and benchmarking remain pending.
 
 ## 6. Open engineering risks / future scope
 
@@ -205,7 +212,7 @@ Public exposure, operator access, retention and benchmarking remain pending.
 - All-busy/stopped workers delay recovery; no automatic restart policy yet.
   Watchdog cannot run while process/GIL frozen and does not supervise database
   claim/finalization network stalls. Lease expiry does not prove execution stopped.
-- Global worker monitor needs operator authorization in authenticated mode.
+- New global monitoring API requires an opt-in operator token; legacy trusted-local worker listing remains.
   Project limits are verified on owner Windows; unauthenticated abuse, retention,
   operator access and safe public demo remain pending.
 - Strict priority/fairness is not guaranteed with SKIP LOCKED and no ageing.

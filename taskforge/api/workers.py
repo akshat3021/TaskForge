@@ -5,7 +5,7 @@ Global worker assignments are not safe to expose to project credentials.
 """
 
 from datetime import datetime
-from typing import Annotated, Any
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request
@@ -64,7 +64,7 @@ router = APIRouter(
 )
 def get_workers(
     request: Request, sessions: Sessions, query: Annotated[WorkerQuery, Query()]
-) -> Any:
+) -> WorkerPage:
     offline_after = request.app.state.worker_offline_after
     with sessions() as session:
         listing = list_workers(session, offline_after_seconds=offline_after, **query.model_dump())
