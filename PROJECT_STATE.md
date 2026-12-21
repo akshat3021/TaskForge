@@ -1,9 +1,9 @@
 # Project state
 
-**Status: PHASE_3B_DASHBOARD_AWAITING_VERIFICATION** · Checkpoint review: 2026-12-21
+**Status: PHASE_3B_VERIFIED_AWAITING_CHECKPOINT** · Checkpoint review: 2026-12-21
 
 ## Phase history
-Phases 0 to 2C.2 accepted for checkpoint; Phase 2 is complete. Phase 3A.1 runtime verification and Git checkpoint complete (ef71569, phase-3a1); 3A.2 accepted and pushed as a5f4a1c (phase-3a2); Phase 3B monitoring backend accepted on owner Windows and pushed at b80ad55 (phase-3b-monitoring); dashboard candidate awaiting verification. Phase 2A was verified on the owner's Windows laptop, committed as `dee6b40` and pushed.
+Phases 0 to 2C.2 accepted for checkpoint; Phase 2 is complete. Phase 3A.1 runtime verification and Git checkpoint complete (ef71569, phase-3a1); 3A.2 accepted and pushed as a5f4a1c (phase-3a2); Phase 3B monitoring backend accepted on owner Windows and pushed at b80ad55 (phase-3b-monitoring); dashboard accepted on owner Windows, Git checkpoint pending. Phase 2A was verified on the owner's Windows laptop, committed as `dee6b40` and pushed.
 
 ## Approved scope
 Phase 2B plus TF-009 to TF-012 and two Windows-specific test corrections; Phase 2B checkpoint `4b70162`, tag `phase-2b`, pushed and clean (owner screenshot). Phase 2C.1 implements expired-lease recovery and was pushed as `826285d` with tag `phase-2c1` (owner screenshot). Phase 2C.2 implements the execution watchdog and is accepted on the owner's Windows evidence; pushed as `8785a11` with tag `phase-2c2` and clean working tree (owner screenshot). Phase 3A is split into 3A.1 authentication and 3A.2 abuse controls, to keep acceptance gates focused. Implementation and review now take place in the supervising ChatGPT conversation. Handoff documentation commit `f6bbeb4` was pushed to main and clean (owner Git output). Owner resumed on 2026-12-21.
@@ -106,7 +106,7 @@ Live authenticated overview, workers and jobs returned real data: 13 total jobs
 were null. Attempt inspection is covered by integration tests; no manual live
 attempt request reported. Implementer runtime, remote CI and Docker not run.
 
-## Phase 3B dashboard candidate — 2026-12-21
+## Phase 3B dashboard — 2026-12-21
 
 Owner confirmed clean Git main synchronized with origin at `b80ad55`, annotated
 tag `phase-3b-monitoring` pushed. Dashboard implements local operator sign-in,
@@ -116,15 +116,25 @@ dependency changes. No mutation endpoints, credentials persisted in the browser,
 historical series or public exposure. Sandbox Node 24.24.0: locked install, 11
 frontend tests and TypeScript/Vite build passed. npm audit reported a critical
 issue in initial Vite pin; repinned to 7.3.8, audit reported zero known vulnerabilities.
-Browser smoke was blocked by the missing Chromium executable; no live API or
-owner Windows frontend results yet. See docs/TEST_REPORT.md.
+Browser smoke was blocked in the sandbox by the missing Chromium executable.
+Owner Windows subsequently verified the live dashboard: 11 frontend passes,
+typecheck/build (3.36 s), npm audit zero reported vulnerabilities, Git diff
+check and dry-run staging passed. Screenshots confirm live operator login,
+overview, job/attempt inspection, dead-letter filter, worker health,
+sign-out, invalid-token rejection, request failure on API outage and restored
+monitoring after restart. Snapshot: 12 succeeded and one dead-letter, one
+online, five offline and six stopped workers. Cumulative latest recorded
+automated suites: 302 unit + 211 integration + 11 frontend = 524 passes,
+two skips. See docs/TEST_REPORT.md for limits; not a benchmark.
 
 ## Next verification gate
-Apply dashboard patch onto b80ad55, run npm ci/audit/tests/typecheck/build and
-the live browser checklist in README.md. Record the owner evidence and commit/tag
-only after acceptance. Phase 4 not started.
+Commit the accepted Phase 3B dashboard and documentation checkpoint; push
+main and annotated tag phase-3b. Record owner-confirmed Git hash in the next
+phase handoff. Phase 4 (security review, fault simulation, benchmarking) is
+not started; wait for checkpoint confirmation before implementing it.
 
 ## Blockers
-Dashboard interactive/runtime verification pending. Public exposure remains
-blocked on unauthenticated abuse protection, production operator lifecycle,
-retention and release verification.
+Public exposure remains blocked on unauthenticated abuse protection,
+production operator lifecycle, retention, and deployment verification. Remote
+CI, Docker, responsive browser verification and optional interactions remain
+unverified; see the test report.

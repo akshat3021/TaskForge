@@ -1,5 +1,38 @@
 # Test report
 
+## Phase 3B dashboard — owner Windows acceptance (2026-12-21)
+
+Owner output and screenshots; the sandbox did not independently reproduce
+the Windows run. No application code changed for this checkpoint.
+
+| Check | Observed result |
+|---|---|
+| npm test | 11 passed, no failures or skips |
+| npm run typecheck | Passed |
+| npm run build | Passed in 3.36 s, Vite 7.3.8 |
+| npm audit | 0 vulnerabilities reported |
+| Live login and overview | Passed; actual backend data returned |
+| Jobs and attempts | Passed; recorded successful attempt displayed (63 ms) |
+| Dead-letter filter | Exactly one result, demo.permanent_failure |
+| Workers | Live dashboard-worker-1 online with heartbeat age 356 ms, historical offline/stopped rows |
+| Sign-out and rejected operator token | Login screen returned; invalid credential rejected |
+| API outage/recovery | Monitoring request failed displayed; restored live overview after restart |
+| git diff --check / git add --dry-run . | Passed / 20 intended files, no generated artifacts or .env listed |
+
+Snapshot: 13 jobs (12 succeeded and one dead-letter), 12 worker records
+(one online, five offline, six stopped), 100% success in the trailing 24-hour
+window (one terminal job). These are functional observations, not benchmarks.
+Totals across latest accepted suites: 302 Python unit, 211 integration,
+11 frontend passes = 524; two platform-specific skips. Not a fresh combined run.
+
+Not independently demonstrated in screenshots: valid/invalid project filter,
+multi-page navigation, worker health filter result, live active assignment/lease
+display, narrow screen rendering, reload-cleared token, continuous heartbeat
+changes and empty-window display. API/backend and frontend helper tests cover
+some contracts; no claim of exhaustive browser coverage. Remote CI, Docker,
+public deployment and production security not verified.
+
+
 ## Phase 3B dashboard candidate — sandbox, 2026-12-21
 
 Baseline: owner Git output confirms b80ad55 / phase-3b-monitoring, clean

@@ -98,8 +98,8 @@ No releases yet.
 - Phase 3A.2 owner Git checkpoint confirmed: a5f4a1c, phase-3a2.
 - Monitoring backend checkpoint b80ad55 pushed and tagged phase-3b-monitoring.
 
-### Phase 3B dashboard candidate
+### Phase 3B dashboard — owner Windows accepted
 - Local React/TypeScript/Vite operator console with overview, job and attempt inspection, worker health, filtering and paging.
 - Memory-only operator session, bounded polling, stale/error states, typed API client and locked npm dependencies.
-- Frontend tests and build passed in sandbox; owner browser acceptance pending.
-- Owner verification: 302 unit, 211 PostgreSQL integration passes (2 skips), lock/lint/format/diff checks and live overview, worker and job endpoints passed. Git checkpoint pending.
+- Frontend tests and build passed in sandbox and on owner Windows. Live login, overview, job/attempt inspection, dead-letter filtering, worker health, invalid-token rejection, sign-out and API outage/recovery verified.
+- Latest accepted backend evidence: 302 unit, 211 PostgreSQL integration passes (2 skips); owner frontend evidence: 11 passes, typecheck/build, audit zero reported vulnerabilities and clean diff/staging preview. Dashboard Git checkpoint pending.

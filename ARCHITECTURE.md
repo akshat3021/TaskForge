@@ -1,6 +1,6 @@
 # TaskForge architecture
 
-This describes the **design**. Implemented so far: health endpoints, configuration, logging, the schema and migration, job submission and queries, worker execution, heartbeat supervision, and expired-lease recovery (2C.1, verified on owner Windows) and handler watchdog (2C.2, verified on owner Windows). Phase 3A.1 project authentication is implemented and verified on owner Windows; abuse controls remain pending. **Not implemented:** abuse controls and authenticated global operator monitoring.
+This describes the **design**. Implemented so far: health endpoints, configuration, logging, the schema and migration, job submission and queries, worker execution, heartbeat supervision, and expired-lease recovery (2C.1, verified on owner Windows) and handler watchdog (2C.2, verified on owner Windows). Project authentication, project quotas and rate limiting (3A.1/3A.2), local authenticated operator monitoring and the React dashboard (3B) are implemented and verified on owner Windows. Public exposure, unauthenticated abuse controls, production operator lifecycle and retention remain pending.
 
 Acceptance and implementation are separate. The decisions in [docs/adr/](docs/adr/) are **Accepted**. Values and items marked *proposed* still await approval.
 
@@ -17,7 +17,7 @@ flowchart LR
 
 The API never executes jobs. Workers talk to PostgreSQL directly and keep working while the API is down. Database access is synchronous.
 
-Current layout: `taskforge/main.py`, `taskforge/core/`, `tests/unit/`. Intended later, created only when needed: `taskforge/api/`, `taskforge/db/`, `taskforge/jobs/` (domain rules), `taskforge/worker/`, `migrations/`, `dashboard/`, `tests/integration/`.
+Current layout: `taskforge/main.py`, `taskforge/core/`, `tests/unit/`, `taskforge/api/`, `taskforge/db/`, `taskforge/jobs/` (domain rules), `taskforge/worker/`, `migrations/`, `dashboard/`, `tests/integration/`.
 
 ## API routes
 

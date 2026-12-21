@@ -2,7 +2,7 @@
 
 A background job processing engine on PostgreSQL, built to study concurrency control, crash recovery and reliable delivery.
 
-**Status: Phase 3B monitoring backend accepted at b80ad55; dashboard candidate awaiting owner verification.** See [PROJECT_STATE.md](PROJECT_STATE.md).
+**Status: Phase 3B monitoring backend and dashboard accepted locally on owner Windows; dashboard Git checkpoint pending.** See [PROJECT_STATE.md](PROJECT_STATE.md).
 
 | Implemented | Planned (not built) |
 |---|---|
@@ -11,7 +11,7 @@ A background job processing engine on PostgreSQL, built to study concurrency con
 | Worker heartbeats and `GET /api/v1/workers` health; operator monitoring metrics | Historical metrics retention |
 | Expired-lease recovery; handler watchdog | Fault simulation and benchmarks |
 | Validated configuration, JSON logging; local operator authentication | Production operator lifecycle |
-| Unit and PostgreSQL integration tests, CI definition; local React dashboard candidate | Dashboard acceptance and deployment verification |
+| Unit and PostgreSQL integration tests, CI definition; local React dashboard | Deployment verification |
 
 ## Setup
 
