@@ -25,6 +25,18 @@ Workers claim jobs directly from PostgreSQL using transactional row locks and `S
 - Read-only operator console with job, attempt and worker views.
 - Real PostgreSQL fault-injection tests, reproducible benchmarks and Linux/Windows CI.
 
+## Operations console
+
+Real local demonstration screenshots (historical records, not live production metrics).
+
+![System overview](docs/screenshots/overview.png)
+
+![Dead-letter job filtering](docs/screenshots/jobs.png)
+
+![Attempt history](docs/screenshots/attempts.png)
+
+![Worker fleet](docs/screenshots/workers.png)
+
 ## Run the project
 
 Use the native setup below for the interactive dashboard. For a headless, isolated container demonstration, follow [deployment rehearsal](docs/DEPLOYMENT.md). The container stack publishes no ports and does not serve the dashboard. See [release checklist](docs/RELEASE.md) for outstanding verification and public-release decisions.
@@ -339,3 +351,7 @@ Median submission throughput was 32.52 jobs/s (1 client) and 37.06 jobs/s
 (1, 2 and 4 workers). These are separate lightweight local workloads, not
 production capacity or network-latency estimates. See the measured report
 for raw data, observed variability and deferred workload studies.
+
+## License
+
+[MIT](LICENSE).
