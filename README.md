@@ -1,23 +1,33 @@
 # TaskForge
 
-A background job processing engine on PostgreSQL, built to study concurrency control, crash recovery and reliable delivery.
+A PostgreSQL-backed distributed background job engine with independent workers, transactional scheduling, crash recovery and a read-only React operations console.
 
-**Status: Phase 4C accepted and pushed (b87fda4); Phase 5A container/CI candidate awaits remote verification.** See [PROJECT_STATE.md](PROJECT_STATE.md).
+**Release candidate — local and isolated container operation.** Cloud hosting is optional and not part of this release candidate. Production job and monitoring routes remain disabled.
 
-| Implemented | Planned (not built) |
-|---|---|
-| Job submission, idempotency, queries; project API keys; queue quotas and rate limits | Distributed/edge admission controls and retention |
-| Workers: claim, run, lease renewal, retries, dead-letter | Production restart/operations verification |
-| Worker heartbeats and `GET /api/v1/workers` health; operator monitoring metrics | Historical metrics retention |
-| Expired-lease recovery; handler watchdog | Additional workload scaling studies |
-| Validated configuration, JSON logging; local operator authentication | Production operator lifecycle |
-| Unit and PostgreSQL integration tests, CI definition; local React dashboard | Deployment verification |
+## Architecture
 
-## Deployment rehearsal
+```mermaid
+flowchart LR
+    Client[Authenticated client] --> API[FastAPI]
+    API --> DB[(PostgreSQL 17)]
+    W1[Worker 1] <--> DB
+    W2[Worker 2] <--> DB
+    UI[Local React console] --> API
+```
 
-See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for the isolated Compose stack and
-CI smoke verification. It publishes no ports and leaves production job routes
-closed; Docker remains optional for native development.
+Workers claim jobs directly from PostgreSQL using transactional row locks and `SKIP LOCKED`. Renewable leases, ownership tokens and execution deadlines fence stale attempts. Recovery closes expired attempts and schedules bounded retries or dead-letter transitions. Execution is at-least-once, not exactly-once; handlers must tolerate duplicate side effects.
+
+## Engineering highlights
+
+- Project-scoped API keys, idempotent submission, transactional quotas and shared project request budgets.
+- Priority and scheduled execution, independent workers, heartbeat monitoring and bounded exponential retry.
+- Crash recovery, hung-handler watchdog and durable attempt/event history.
+- Read-only operator console with job, attempt and worker views.
+- Real PostgreSQL fault-injection tests, reproducible benchmarks and Linux/Windows CI.
+
+## Run the project
+
+Use the native setup below for the interactive dashboard. For a headless, isolated container demonstration, follow [deployment rehearsal](docs/DEPLOYMENT.md). The container stack publishes no ports and does not serve the dashboard. See [release checklist](docs/RELEASE.md) for outstanding verification and public-release decisions.
 
 ## Setup
 

@@ -529,3 +529,7 @@ Finalizing without the row lock, ignoring the lease token, renewing past the dea
 
 ### Not run
 Windows, remote GitHub Actions, Docker Compose. No benchmarks.
+
+## Release preparation review
+
+Owner screenshot: CI #27 overall success, commit `2739a26`, 2m 49s. Individual job outcomes not supplied. Archive review: Python compilation passed; locked test suites not rerun (available uv 0.10.0 is below required 0.11.32; Docker unavailable). No new runtime code in this documentation patch.

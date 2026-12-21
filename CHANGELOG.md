@@ -4,6 +4,9 @@ No releases yet.
 
 ## Unreleased
 
+### Local release preparation
+- Clarified local-first scope, architecture overview and release checklist. Cloud deployment deferred; production access restrictions unchanged.
+
 ### Added
 - API application factory with `GET /health/live`.
 - Typed configuration with validation that does not echo input values.

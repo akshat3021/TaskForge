@@ -2,9 +2,9 @@
 
 **Owner:** Akshat Aswal
 **Last confirmed update:** 2026-12-21
-**Work status:** ACTIVE — Phase 5A isolated container/CI candidate; remote verification pending.
+**Work status:** ACTIVE — Phase 5C local release candidate; Phase 5A individual CI evidence pending; cloud deferred.
 **Last accepted source checkpoint:** `b87fda4`, tag `phase-4c`, clean main synchronized with origin (owner Git output).
-**Latest verified implementation:** Phase 4B real PostgreSQL connection-loss resilience, accepted on owner Windows evidence.
+**Latest verified implementation:** Phase 4C benchmarks, accepted on owner Windows evidence.
 
 ## 1. Start here in a new chat or agent session
 
@@ -66,7 +66,7 @@ adoption, exactly-once execution, or measured throughput.
 | 3A.2 | Resource quotas and rate limiting, scheduling review | a5f4a1c (phase-3a2) |
 | 3B | Metrics, operator monitoring and developer dashboard | Backend b80ad55; dashboard 383d958 (phase-3b); docs a46bc30 |
 | 4 | Security review, fault simulation, reproducible benchmarking | 4A accepted at 6e07fcd; 4B accepted at 41f8263; 4C accepted at b87fda4 (phase-4c) |
-| 5 | Deployment and public release | 5A isolated Compose and CI candidate; 5B/5C not started |
+| 5 | Deployment and public release | 5A overall CI green; individual jobs pending; 5B deferred; 5C candidate |
 | 6 | Resume integration and interview preparation | Not started |
 
 The six distinct accepted source commits through 2C.2 are represented
