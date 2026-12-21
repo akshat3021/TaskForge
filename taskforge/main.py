@@ -84,6 +84,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.sessions = sessionmaker(engine, expire_on_commit=False) if engine else None
     app.state.enabled_tasks = settings.enabled_tasks
     app.state.api_auth_required = settings.api_auth_required
+    app.state.api_max_active_jobs = settings.api_max_active_jobs
+    app.state.api_requests_per_minute = settings.api_requests_per_minute
     app.state.worker_offline_after = settings.worker_offline_threshold_seconds
     register_error_handlers(app)
     app.add_api_route("/health/live", live, methods=["GET"], tags=["health"])

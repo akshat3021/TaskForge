@@ -2,9 +2,9 @@
 
 **Owner:** Akshat Aswal
 **Last confirmed update:** 2026-12-21
-**Work status:** ACTIVE — owner resumed development; Phase 3A.1 verification complete, final checkpoint pending.
-**Last accepted source checkpoint:** `8785a11`, tag `phase-2c2`, branch `main`.
-**Latest verified implementation:** Phase 3A.1 (authentication), owner Windows runtime evidence complete, final format and Git checkpoint pending. No Phase 3A.2 work has begun.
+**Work status:** ACTIVE — Phase 3A.2 accepted on Windows evidence; owner Git checkpoint pending.
+**Last accepted source checkpoint:** `ef71569`, tag `phase-3a1`, branch `main` (owner Git output).
+**Latest verified implementation:** Phase 3A.2 (quotas and rate limits), verified on owner Windows. Commit/tag/push pending. Do not advance to 3B until checkpoint confirmed.
 
 ## 1. Start here in a new chat or agent session
 
@@ -62,8 +62,8 @@ adoption, exactly-once execution, or measured throughput.
 | 2B | Heartbeats, derived worker health, monitoring, supervision | 4b70162 (phase-2b) |
 | 2C.1 | Transactional expired-lease recovery | 826285d (phase-2c1) |
 | 2C.2 | Watchdog and hung-handler process termination | 8785a11 (phase-2c2) |
-| 3A.1 | Project API keys and tenant isolation | Runtime verified; checkpoint pending |
-| 3A.2 | Resource quotas and rate limiting, scheduling review | Not started |
+| 3A.1 | Project API keys and tenant isolation | ef71569 (phase-3a1) |
+| 3A.2 | Resource quotas and rate limiting, scheduling review | Runtime accepted; commit and tag pending |
 | 3B | Metrics, operator monitoring and developer dashboard | Not started |
 | 4 | Security review, fault simulation, reproducible benchmarking | Not started |
 | 5 | Deployment and public release | Not started |
@@ -83,7 +83,7 @@ cases passed; hard-exit recovery exercised real worker subprocesses. Phase 2C.1
 also had a separately observed manual forced-crash recovery. These are functional
 results, not benchmarks. Remote CI and Docker execution have not been verified.
 
-**Phase 3A.1 (verified implementation, checkpoint pending):** applied to the
+**Phase 3A.1 (verified and checkpointed):** applied to the
 owner's clean `f6bbeb4` (handoff documentation commit). It adds Bearer API keys
 (256-bit random secret and separate public ID), digest-only storage, project-scoped
 job routes, expiry, revocation and trusted operator CLI. Default authentication
@@ -101,9 +101,18 @@ line-wrap correction, final format output not yet supplied. No manual readiness
 or missing-credential response output supplied; tests cover missing credentials.
 No claim of production readiness, remote CI or Docker verification is made.
 
-The next gate is final Ruff formatting and the Phase 3A.1 commit and tag.
-Record actual commit/tag from Git output (do not invent a hash). Then begin
-Phase 3A.2 only with owner permission.
+Owner Git output confirms commit `ef71569`, pushed to main and tagged
+`phase-3a1`, clean. Phase 3A.2 adds a transactional active-job quota
+(default 1000), a shared authenticated request budget (120 per 60 seconds)
+and migration 0002. No worker scheduling change. Owner Windows verification
+on 2026-12-21: 282 unit passes (61.29 s), 9 targeted project-limit passes
+(6.56 s), 205 full PostgreSQL integration passes and 2 skips (208.58 s).
+Total 487 passes (targeted cases included in full suite). Lock check resolved
+35 packages, Ruff lint and format (83 files) and diff whitespace passed.
+Development database is at 0002 (head); Alembic check reports no drift.
+Initial targeted run failed setup because the test database URL was unset;
+after setting it, all nine passed. Implementer runtime remains NOT RUN.
+Commit/tag/push confirmation is next; Phase 3B has not started.
 
 ## 4. Architecture and code map
 
@@ -131,7 +140,7 @@ Client -> FastAPI -> PostgreSQL (durable job, attempt and event state)
 | Migrations and verification | migrations/versions/, tests/unit/, tests/integration/ |
 
 Durable tables: projects, jobs, job_attempts, job_events, workers, api_keys.
-Alembic head / expected schema revision: `0001`.
+Alembic head / expected schema revision: `0002` (owner development database confirmed).
 
 Job lifecycle: QUEUED -> RUNNING -> SUCCEEDED / RETRY_WAIT / DEAD_LETTER.
 RETRY_WAIT returns to RUNNING only when due; delayed jobs use available_at.
@@ -182,10 +191,11 @@ git diff --check
 For local API/worker usage see README.md. Bind to 127.0.0.1 only; no reverse
 proxy or public exposure. PostgreSQL can run natively; Docker is optional.
 
-The Phase 3A.1 targeted and full suites, live issuance, submission, retrieval
-and revocation have passed. Confirm final formatting and Git checkpoint before
-starting 3A.2. Continue with transactional submission limits, request-rate
-protection and scheduling review only after owner authorization.
+Phase 3A.2 runtime accepted: 282 unit and 205 integration passes, two platform
+skips. Owner should apply the documentation-only checkpoint patch, inspect,
+commit, tag phase-3a2 and push. Confirm Git output before beginning Phase 3B
+(metrics and a read-only monitoring dashboard with operator authorization).
+Public exposure, operator access, retention and benchmarking remain pending.
 
 ## 6. Open engineering risks / future scope
 
@@ -196,7 +206,8 @@ protection and scheduling review only after owner authorization.
   Watchdog cannot run while process/GIL frozen and does not supervise database
   claim/finalization network stalls. Lease expiry does not prove execution stopped.
 - Global worker monitor needs operator authorization in authenticated mode.
-  Rate limiting, project quotas, retention and safe public demo are pending.
+  Project limits are verified on owner Windows; unauthenticated abuse, retention,
+  operator access and safe public demo remain pending.
 - Strict priority/fairness is not guaranteed with SKIP LOCKED and no ageing.
 - Exact Windows Ctrl+C semantics, remote CI, Docker and deployment verification
   remain incomplete. No measured performance results or public deployment.

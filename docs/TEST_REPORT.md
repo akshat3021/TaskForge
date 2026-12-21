@@ -1,8 +1,29 @@
 # Test report
 
+## Phase 3A.2 — owner Windows verification (2026-12-21)
+
+Baseline owner checkpoint: ef71569, phase-3a1 (274 unit, 195 integration passed, two POSIX skips). Python compilation, offline lock check and patch whitespace passed. Locked sync is blocked by the missing cached psycopg 3.3.9 wheel; Implementer Ruff, pytest and migration execution NOT RUN; owner Windows verification follows. Remote CI remains NOT RUN. Eight new unit cases and ten new PostgreSQL integration cases cover configuration, quota states, concurrency, tenant separation, rate-window reset, shared keys/instances and additive migration. Windows owner output confirms expected totals: 282 unit and 207 integration collected (205 passes, two expected platform skips).
+
+| Check | Owner Windows result |
+|---|---|
+| Initial targeted integration | 9 setup errors; test URL not set, tests not run |
+| Targeted integration after setting URL | 9 passed, 6.56 s |
+| Complete PostgreSQL integration | 205 passed, 2 skipped, 208.58 s |
+| Complete unit | 282 passed, 61.29 s |
+| Lock check | 35 packages, 109 ms |
+| Ruff lint | All checks passed |
+| Ruff format | 83 files formatted |
+| Development schema | 0002 (head) |
+| Alembic check | No new upgrade operations detected |
+| Diff whitespace | Passed |
+| Total full-suite passes | 487 (targeted tests not double-counted) |
+
+Python 3.12.10, native Windows; runtime evidence supplied by owner, not independently executed by implementer. Targeted tests confirm quota replay/conflict semantics, active and terminal capacity states, concurrent job and request admissions and shared limits across keys/API instances. No manual API smoke result, performance benchmark, remote CI run or Docker run claimed. Git checkpoint pending.
+
+
 ## Phase 3A.1 — owner Windows verification (2026-12-21)
 
-**Owner, Windows 10, Phase 3A.1 (2026-12-21):** Python 3.12.10, PostgreSQL integration against the disposable database. Ruff lint passed; initial format check identified one line wrapping correction in `taskforge/api/jobs.py` (no logic change). Targeted authentication unit: 18 passed (19.73 s); full unit: 274 passed (76.69 s); targeted PostgreSQL: 7 passed (44.93 s); full integration: 195 passed, 2 POSIX skips (260.86 s). Total 469 passes. Diff whitespace passed. Live CLI-created project/key authorized `math.sum` submission and detail retrieval (same job, QUEUED); CLI revocation returned Revoked and subsequent authenticated list returned 401. Manual missing-key and readiness response outputs were not supplied; missing-key denial is covered by unit tests. Final Ruff format check, commit/tag/push confirmation remain to be recorded. Remote CI and Docker are unverified.
+**Owner, Windows 10, Phase 3A.1 (2026-12-21):** Python 3.12.10, PostgreSQL integration against the disposable database. Ruff lint passed; initial format check identified one line wrapping correction in `taskforge/api/jobs.py` (no logic change). Targeted authentication unit: 18 passed (19.73 s); full unit: 274 passed (76.69 s); targeted PostgreSQL: 7 passed (44.93 s); full integration: 195 passed, 2 POSIX skips (260.86 s). Total 469 passes. Diff whitespace passed. Live CLI-created project/key authorized `math.sum` submission and detail retrieval (same job, QUEUED); CLI revocation returned Revoked and subsequent authenticated list returned 401. Manual missing-key and readiness response outputs were not supplied; missing-key denial is covered by unit tests. Final Ruff format output was not supplied; owner subsequently confirmed ef71569 and tag phase-3a1 pushed. Remote CI and Docker are unverified.
 
 | Check | Observed result |
 |---|---|

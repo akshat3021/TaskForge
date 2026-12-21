@@ -27,9 +27,12 @@ class RequestRejected(Exception):
         code: str,
         message: str,
         fields: list[dict[str, str]] | None = None,
+        *,
+        retry_after: int | None = None,
     ) -> None:
         super().__init__(code)
         self.status_code = status_code
         self.code = code
         self.message = message
         self.fields = fields
+        self.retry_after = retry_after

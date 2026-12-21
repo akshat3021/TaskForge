@@ -10,12 +10,12 @@ from typing import Any, NoReturn
 from uuid import UUID
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError
-from sqlalchemy import func, select
+from sqlalchemy import func, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
-from taskforge.db.models import MAX_ATTEMPTS_LIMIT, Job, JobEvent
+from taskforge.db.models import ACTIVE_JOB_PREDICATE, MAX_ATTEMPTS_LIMIT, Job, JobEvent, Project
 from taskforge.jobs.errors import RequestRejected, contains_nul, field_path
 from taskforge.jobs.registry import TASKS
 
@@ -147,6 +147,7 @@ def submit_job(
     project_id: UUID,
     submission: Submission,
     idempotency_key: str | None,
+    max_active_jobs: int = 1000,
 ) -> tuple[Job, bool]:
     """Insert the job and its SUBMITTED event atomically.
 
@@ -176,6 +177,29 @@ def submit_job(
         .returning(Job)
     )
     with sessions() as session:  # Closing without a commit rolls back.
+        # Serialize admissions, not workers. NO KEY UPDATE permits foreign-key checks.
+        project = session.scalar(
+            select(Project.id).where(Project.id == project_id).with_for_update(key_share=True)
+        )
+        if project is None:
+            raise RequestRejected(
+                503, "project_not_configured", "The project does not exist; see README.md"
+            )
+        if idempotency_key is not None:
+            existing = session.scalar(
+                select(Job).where(
+                    Job.project_id == project_id, Job.idempotency_key == idempotency_key
+                )
+            )
+            if existing is not None:
+                return _replay(existing, submission)
+        active = session.scalar(
+            select(func.count())
+            .select_from(Job)
+            .where(Job.project_id == project_id, text(ACTIVE_JOB_PREDICATE))
+        )
+        if active >= max_active_jobs:
+            raise RequestRejected(429, "active_job_limit", "Project active-job limit reached")
         try:
             job = session.scalars(statement).one_or_none()
         except IntegrityError as error:
@@ -194,13 +218,7 @@ def submit_job(
                     Job.project_id == project_id, Job.idempotency_key == idempotency_key
                 )
             ).one()
-            if job.request_fingerprint != submission.fingerprint:
-                raise RequestRejected(
-                    409,
-                    "idempotency_conflict",
-                    "This Idempotency-Key was used for a different request",
-                )
-            return job, False
+            return _replay(job, submission)
 
         session.add(
             JobEvent(
@@ -225,3 +243,11 @@ def submit_job(
                 "without one, check the job list before resubmitting",
             ) from None
         return job, True
+
+
+def _replay(job: Job, submission: Submission) -> tuple[Job, bool]:
+    if job.request_fingerprint != submission.fingerprint:
+        raise RequestRejected(
+            409, "idempotency_conflict", "This Idempotency-Key was used for a different request"
+        )
+    return job, False

@@ -105,6 +105,7 @@ _ERROR_TEXT = {
     413: "Body or payload too large",
     415: "Content-Type is not application/json",
     422: "Validation failed",
+    429: "Project rate or active-job limit reached",
     503: "Database unavailable, project missing or submission outcome unknown",
 }
 
@@ -139,7 +140,7 @@ router = APIRouter(
     prefix="/api/v1/jobs",
     tags=["jobs"],
     dependencies=[Depends(require_local_caller)],
-    responses=errors(401, 403, 503),
+    responses=errors(401, 403, 429, 503),
 )
 
 
@@ -191,7 +192,9 @@ async def submit(
     body = await _read_body(request)
     key = _idempotency_key(request)
     submission = parse_submission(body, request.app.state.enabled_tasks)
-    job, created = await run_in_threadpool(submit_job, sessions, project_id, submission, key)
+    job, created = await run_in_threadpool(
+        submit_job, sessions, project_id, submission, key, request.app.state.api_max_active_jobs
+    )
     if not created:
         response.status_code = 200
     response.headers["Location"] = f"/api/v1/jobs/{job.id}"

@@ -111,3 +111,15 @@ def test_rejects_malformed_urls_and_unlisted_query_parameters(url: str) -> None:
 )
 def test_accepts_connection_options_and_encoded_passwords(url: str) -> None:
     assert Settings(database_url=url).database_url is not None
+
+
+@pytest.mark.parametrize(
+    "name", ["TASKFORGE_API_MAX_ACTIVE_JOBS", "TASKFORGE_API_REQUESTS_PER_MINUTE"]
+)
+@pytest.mark.parametrize("value", ["0", "-1", "100001", "not-a-number"])
+def test_project_limits_require_bounded_positive_integers(
+    monkeypatch: pytest.MonkeyPatch, name: str, value: str
+) -> None:
+    monkeypatch.setenv(name, value)
+    with pytest.raises(ValidationError):
+        Settings()

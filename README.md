@@ -2,11 +2,11 @@
 
 A background job processing engine on PostgreSQL, built to study concurrency control, crash recovery and reliable delivery.
 
-**Status: Phase 3A.1 authentication verified on owner Windows; checkpoint pending. Phase 2 is verified.** See [PROJECT_STATE.md](PROJECT_STATE.md).
+**Status: Phase 3A.2 limits verified on owner Windows; Git checkpoint pending.** See [PROJECT_STATE.md](PROJECT_STATE.md).
 
 | Implemented | Planned (not built) |
 |---|---|
-| Job submission, idempotency, queries; project API keys | Queue quotas and rate limits |
+| Job submission, idempotency, queries; project API keys; queue quotas and rate limits | Unauthenticated abuse controls and retention |
 | Workers: claim, run, lease renewal, retries, dead-letter | Deployment restart policy |
 | Worker heartbeats and `GET /api/v1/workers` health | Metrics |
 | Expired-lease recovery; handler watchdog | Monitoring dashboard |
@@ -25,7 +25,7 @@ uv run --locked uvicorn --factory taskforge.main:create_app --host 127.0.0.1 --p
 
 `http://127.0.0.1:8000/health/live` returns `{"status":"ok"}`. This means only that the API process is serving requests; it says nothing about PostgreSQL or workers. API docs are at `/docs` when `TASKFORGE_ENVIRONMENT` is `local` or `test`. The default is `production`, which hides them.
 
-Job routes require a project bearer key by default. They remain restricted to loopback clients in `local` and `test`; production routes are still disabled pending abuse controls. Keep the server bound to `127.0.0.1`, with no reverse proxy. Global monitoring is available only in explicit trusted-local mode.
+Job routes require a project bearer key by default. They remain restricted to loopback clients in `local` and `test`; production routes are still disabled pending further security and release gates. Keep the server bound to `127.0.0.1`, with no reverse proxy. Global monitoring is available only in explicit trusted-local mode.
 
 ## Checks
 
@@ -111,6 +111,26 @@ $headers = @{ Authorization = "Bearer $key" }
 Keys expire after 90 days by default (`--days` accepts 1–365); the raw key is returned only on issuance. Do not paste it into chat, logs, screenshots, Git, or command-line arguments. The database stores only its SHA-256 digest. The prefix contains a non-secret key ID. Rotate by issuing a replacement and then revoking the old ID.
 
 Revocation affects subsequent authentication checks, not requests already admitted or already submitted jobs. The CLI is for trusted database operators only; there is no remote key management endpoint.
+
+### Project limits (Phase 3A.2)
+
+Upgrade the development database with `alembic upgrade head` before starting API
+or workers after this update. Existing records remain; revision 0002 adds the
+request window and an active-job index. Stop all API/worker instances while upgrading.
+
+- `TASKFORGE_API_MAX_ACTIVE_JOBS=1000` counts queued (including scheduled), running
+  and retry-wait jobs per project. New submissions above capacity return
+  429 `active_job_limit`. Terminal jobs free capacity. Identical replays are still
+  allowed at the quota, while different requests with the same key return 409.
+- `TASKFORGE_API_REQUESTS_PER_MINUTE=120` limits authenticated job requests per
+  project across all keys and API instances. A 60-second window starts with its
+  first admission; an exhausted budget returns 429 `request_rate_limit` with
+  integer `Retry-After` seconds. Admitted requests count even if a downstream
+  operation fails. A rejected request does not extend the window.
+- Keep limits identical on every API instance. Trusted local bypass only uses
+  the active-job quota; no rate protection is promised for unauthenticated calls.
+  Fixed windows permit boundary bursts. Neither limit bounds total historical
+  storage, global load or unauthenticated traffic. Keep the API on loopback.
 
 ```powershell
 # Windows PowerShell

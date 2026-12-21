@@ -79,4 +79,13 @@ No releases yet.
 - Trusted operator CLI for project creation, key issuance and revocation; no remote administration endpoints.
 - Authenticated mode omits global worker monitoring; explicit trusted local mode preserves the single-project development workflow.
 - Authentication and tenant isolation regression tests. Production API routes remain disabled; no dependency or migration changes.
-- Owner Windows verification: 274 unit and 195 PostgreSQL integration passes (2 platform skips); real HTTP submission/retrieval and revocation verified. Final format check and Git checkpoint pending.
+- Owner Windows verification: 274 unit and 195 PostgreSQL integration passes (2 platform skips); real HTTP submission/retrieval and revocation verified. Final format output not supplied; Git checkpoint ef71569, phase-3a1 subsequently confirmed.
+
+
+### Phase 3A.2 — owner Windows verified
+- Shared PostgreSQL project request budgets, 429 with Retry-After on exhaustion.
+- Atomic per-project active-job quota, preserving idempotency semantics.
+- Additive migration 0002 stores request windows and indexes active jobs.
+- Keep production routes closed; scheduling ordering unchanged pending benchmarks.
+- Phase 3A.1 accepted checkpoint: ef71569, phase-3a1.
+- Owner Windows verification: 282 unit and 205 integration passes, 2 platform skips; migration 0002 at head, no drift, lock/lint/format and diff checks passed. Git checkpoint pending.

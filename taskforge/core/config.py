@@ -34,6 +34,8 @@ class Settings(BaseSettings):
     database_url: SecretStr | None = None
     # Opt out only for a trusted, loopback development instance.
     api_auth_required: bool = True
+    api_max_active_jobs: int = Field(default=1000, ge=1, le=100_000)
+    api_requests_per_minute: int = Field(default=120, ge=1, le=100_000)
     # Comma-separated task types that may be submitted. Nothing is enabled by default.
     enabled_tasks: Annotated[frozenset[str], NoDecode] = frozenset()
     # Small by default: every connection is a PostgreSQL backend process.

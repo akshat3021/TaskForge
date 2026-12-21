@@ -32,7 +32,9 @@ def error_response(
 
 
 def _rejected(request: Request, error: RequestRejected) -> JSONResponse:
-    headers = {"WWW-Authenticate": "Bearer"} if error.status_code == 401 else None
+    headers = {"WWW-Authenticate": "Bearer"} if error.status_code == 401 else {}
+    if error.retry_after is not None:
+        headers["Retry-After"] = str(error.retry_after)
     return error_response(error.status_code, error.code, error.message, error.fields, headers)
 
 

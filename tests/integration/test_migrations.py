@@ -110,3 +110,26 @@ def test_planned_queue_queries_can_use_their_partial_index(
 
     assert index in plan
     assert "Sort" not in plan
+
+
+def test_project_limits_upgrade_preserves_existing_project(engine: Engine) -> None:
+    run_migration(engine, "downgrade", "0001")
+    with engine.begin() as connection:
+        project_id = connection.execute(
+            text("INSERT INTO projects (name) VALUES ('upgrade-test') RETURNING id")
+        ).scalar_one()
+    try:
+        run_migration(engine, "upgrade", "head")
+        with engine.connect() as connection:
+            row = connection.execute(
+                text(
+                    "SELECT name, request_window_started_at, request_window_count "
+                    "FROM projects WHERE id = :id"
+                ),
+                {"id": project_id},
+            ).one()
+            assert tuple(row) == ("upgrade-test", None, 0)
+    finally:
+        run_migration(engine, "upgrade", "head")
+        with engine.begin() as connection:
+            connection.execute(text("DELETE FROM projects WHERE id = :id"), {"id": project_id})

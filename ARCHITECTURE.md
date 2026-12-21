@@ -349,14 +349,14 @@ On graceful shutdown a worker stops claiming and tries to finish its current job
 
 - API keys: 128-bit random public key ID and 256-bit random secret, returned once after commit, stored as a SHA-256 digest of the full credential. Digest comparison uses `hmac.compare_digest`; missing/inactive keys use a dummy digest. This does not imply constant-time database lookups. Sent only in the Bearer header. No key cache; each accepted request performs a fresh lookup using PostgreSQL statement time for expiry, so revocation applies to subsequent authentication checks, not already admitted requests.
 - Job submission, list, detail, attempts and events are scoped to the key's project and parameterized. The worker pool remains shared and trusted; global worker monitoring is not a project endpoint.
-- Typed, bounded input: 64 KiB payload and 4 KiB event metadata are enforced. A 64 KiB result limit is enforced in 2A; queue quotas and rate limits remain pending (3A.2).
+- Typed, bounded input: 64 KiB payload and 4 KiB event metadata are enforced. A 64 KiB result limit is enforced in 2A; Phase 3A.2 adds active-job quotas and authenticated request budgets.
 - Secrets redacted from logs and stored errors. Restricted CORS. HTTPS in public deployment. Database on a private network.
 - No privileged key in frontend code; no secrets in Git.
 - Handlers come from an explicit allowlist: no remote code, user-controlled commands, unrestricted URLs or arbitrary file access.
 - A future public demo defaults to read-only sanitized monitoring (no payloads, results or errors); submission is authenticated and resource-limited.
 - Task types are all demonstration handlers, bounded and individually enabled: `text.sha256`, `text.word_count`, `math.sum`, `demo.sleep`, `demo.fail_until_attempt`, `demo.permanent_failure`.
 
-Phase 3A.1 adds the trusted database operator CLI for project creation, key issuance and revocation. It returns no raw token before a successful commit. There is no remote administration API. Phase 3A.2 must enforce resource limits before production routes can be enabled. Loopback-only development is still mandatory.
+Phase 3A.1 adds the trusted database operator CLI for project creation, key issuance and revocation. It returns no raw token before a successful commit. There is no remote administration API. Phase 3A.2 implements resource limits; production remains closed until further security and release gates. Loopback-only development is still mandatory.
 
 ## Resource efficiency
 
@@ -367,3 +367,30 @@ One API process and one or two workers for local development. Bounded pools (eac
 1. **Claim index under load.** Many not-yet-due, high-priority rows are scanned before due lower-priority ones. Keep the design and measure in Phase 4.
 2. **Mixed worker versions.** An old worker could dead-letter a task type it does not know. Acceptable while all workers are upgraded together.
 3. **Recovery placement (2C.1 refinement).** Every regular worker runs recovery in its main loop between attempts, preserving lease supervision responsiveness and avoiding a new pool or service. Recovery waits if all workers are busy; revisit placement only if measured recovery latency requires it.
+
+
+### Phase 3A.2 — project admission controls
+
+All service submissions take a PostgreSQL project row NO KEY UPDATE lock before
+the replay check and active count. The lock serializes admission per project,
+while remaining compatible with foreign-key checks. READ COMMITTED statements
+after acquisition see earlier admissions. Worker transitions among active states
+do not increase the count; terminal transitions can only reduce it. Other direct
+SQL writers are not part of this admission contract. The unique idempotency
+constraint and atomic SUBMITTED event remain the last line of defense.
+
+Authenticated requests separately lock the same project and commit one budget
+increment before dispatch. The window starts at the first admitted request and
+expires at 60 seconds; database time is sampled after locking. Counters replace
+rather than accumulate history. Clock rollback conservatively prolongs a window.
+A 429 for rate exhaustion reports Retry-After; a queue quota rejection cannot
+predict a completion time. Different project locks are independent; one hot
+project is serialized. Database failures fail closed, and a committed admission
+can be charged even if the downstream response is lost. Settings are deployment
+wide, not dynamic per project. No dependency or infrastructure addition.
+
+Scheduling review: priority descending, due time ascending and SKIP LOCKED
+remain unchanged; strict ordering and starvation freedom are not guaranteed.
+Future jobs consume quota, and retries retain it. Do not implement ageing or
+tenant-weighted scheduling without Phase 4 workload evidence. Public exposure
+still needs unauthenticated abuse controls, operator authorization and retention.

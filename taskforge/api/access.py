@@ -9,6 +9,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session, sessionmaker
 
 from taskforge.core.api_keys import authenticate, token_id
+from taskforge.core.rate_limit import admit_request
 from taskforge.db.dev_project import DEV_PROJECT_ID
 from taskforge.jobs.errors import RequestRejected
 
@@ -52,8 +53,10 @@ def require_project(
         and credentials.scheme.lower() == "bearer"
         and token_id(credentials.credentials) is not None
     ):
-        project_id = authenticate(get_sessions(request), credentials.credentials)
+        sessions = get_sessions(request)
+        project_id = authenticate(sessions, credentials.credentials)
         if project_id is not None:
+            admit_request(sessions, project_id, request.app.state.api_requests_per_minute)
             return project_id
     raise RequestRejected(401, "invalid_api_key", "A valid API key is required")
 

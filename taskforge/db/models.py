@@ -66,11 +66,18 @@ class Project(Base):
     __tablename__ = "projects"
     __table_args__ = (
         CheckConstraint("char_length(btrim(name)) BETWEEN 1 AND 200", name="name_length"),
+        CheckConstraint(
+            "(request_window_started_at IS NULL AND request_window_count = 0) OR "
+            "(request_window_started_at IS NOT NULL AND request_window_count > 0)",
+            name="request_window",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, server_default=_NEW_UUID)
     name: Mapped[str]
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    request_window_started_at: Mapped[datetime | None]
+    request_window_count: Mapped[int] = mapped_column(server_default=text("0"))
 
 
 class Worker(Base):
@@ -163,6 +170,8 @@ Index(
 )
 Index("ix_jobs_lease_expiry", Job.lease_expires_at, postgresql_where=text("status = 'RUNNING'"))
 Index("ix_jobs_project_created", Job.project_id, Job.created_at.desc(), Job.id.desc())
+ACTIVE_JOB_PREDICATE = "status IN ('QUEUED', 'RUNNING', 'RETRY_WAIT')"
+Index("ix_jobs_project_active", Job.project_id, postgresql_where=text(ACTIVE_JOB_PREDICATE))
 
 
 class JobAttempt(Base):

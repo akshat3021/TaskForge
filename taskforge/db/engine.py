@@ -9,7 +9,7 @@ from sqlalchemy import Engine, create_engine, text
 from taskforge.core.config import Settings
 
 # Bump together with each new migration; a test compares it with the Alembic head.
-SCHEMA_REVISION = "0001"
+SCHEMA_REVISION = "0002"
 _IDLE_IN_TRANSACTION_TIMEOUT_MS = 10_000
 
 
