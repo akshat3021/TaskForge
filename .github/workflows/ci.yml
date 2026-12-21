@@ -63,3 +63,54 @@ jobs:
           psql -h 127.0.0.1 -U postgres -d taskforge_test -v ON_ERROR_STOP=1
           -c "COMMENT ON DATABASE taskforge_test IS 'taskforge:disposable-test'"
       - run: uv run --locked pytest -q tests/integration
+
+  dashboard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: dashboard
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: "22.20.0"
+      - run: npm ci
+      - run: npm test
+      - run: npm run typecheck
+      - run: npm run build
+
+  container-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      # Disposable job-only credential, never a deployed secret.
+      TASKFORGE_SANDBOX_DB_PASSWORD: 94d2571c7f01bca38a10ffae3beeb8fe
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Validate and build isolated stack
+        run: |
+          docker compose -f compose.sandbox.yaml config --quiet
+          docker compose -f compose.sandbox.yaml build
+      - name: Start database, migrate and start API and worker
+        run: |
+          docker compose -f compose.sandbox.yaml up -d --wait --wait-timeout 180
+          docker compose -f compose.sandbox.yaml ps --all
+      - name: Verify authenticated HTTP and worker execution
+        run: docker compose -f compose.sandbox.yaml exec -T api python -m deploy.smoke
+      - name: Restart worker and verify service again
+        run: |
+          docker compose -f compose.sandbox.yaml restart worker
+          docker compose -f compose.sandbox.yaml exec -T api python -m deploy.smoke
+      - name: Container status and logs
+        if: failure()
+        run: |
+          docker compose -f compose.sandbox.yaml ps --all
+          docker compose -f compose.sandbox.yaml logs --tail=100
+      - name: Remove CI-only stack and data
+        if: always()
+        run: docker compose -f compose.sandbox.yaml down --volumes --remove-orphans

@@ -1,0 +1,72 @@
+# Isolated, authenticated local-mode rehearsal. No published ports.
+# Always use a separate project name and explicit sandbox password.
+name: taskforge-phase5a
+x-engine: &engine
+  image: taskforge-sandbox:local
+  build:
+    context: .
+  environment:
+    TASKFORGE_ENVIRONMENT: local
+    TASKFORGE_API_AUTH_REQUIRED: "true"
+    TASKFORGE_ENABLED_TASKS: math.sum
+    TASKFORGE_DATABASE_URL: postgresql+psycopg://taskforge:${TASKFORGE_SANDBOX_DB_PASSWORD:?set a sandbox-only hex password}@postgres:5432/taskforge_sandbox
+  read_only: true
+  tmpfs:
+    - /tmp
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+  networks:
+    - private
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: taskforge
+      POSTGRES_PASSWORD: ${TASKFORGE_SANDBOX_DB_PASSWORD:?set a sandbox-only hex password}
+      POSTGRES_DB: taskforge_sandbox
+    volumes:
+      - sandbox_data:/var/lib/postgresql/data
+    networks:
+      - private
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "taskforge", "-d", "taskforge_sandbox"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: "on-failure:5"
+  migrate:
+    <<: *engine
+    command: ["python", "-m", "alembic", "upgrade", "head"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+  api:
+    <<: *engine
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=5).close()"]
+      interval: 5s
+      timeout: 8s
+      retries: 20
+    restart: "on-failure:5"
+    stop_grace_period: 30s
+  worker:
+    <<: *engine
+    command: ["python", "-m", "taskforge.worker"]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: "on-failure:5"
+    stop_grace_period: 150s
+
+networks:
+  private:
+    internal: true
+volumes:
+  sandbox_data:

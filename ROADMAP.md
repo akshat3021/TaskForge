@@ -1,6 +1,6 @@
 # Roadmap
 
-Current: Phases 0–3B accepted and pushed (dashboard `383d958`, tag `phase-3b`; final documentation `a46bc30`). Phase 4A accepted and pushed at `6e07fcd` (phase-4a). Phase 4B accepted and pushed at `41f8263` (phase-4b); 4C local benchmark baseline verified on owner Windows, awaiting Git checkpoint; deferred workload studies documented. See PROJECT_STATE.md.
+Current: Phases 0–3B accepted and pushed (dashboard `383d958`, tag `phase-3b`; final documentation `a46bc30`). Phase 4A accepted and pushed at `6e07fcd` (phase-4a). Phase 4B accepted and pushed at `41f8263` (phase-4b); 4C accepted at b87fda4 (phase-4c); 5A isolated container/CI candidate awaits remote verification; deferred workload studies documented. See PROJECT_STATE.md.
 
 Each phase needs the previous one accepted by the supervisor. Acceptance always includes passing checks, updated documentation and honest reporting. Do not renumber without approval.
 
@@ -15,7 +15,9 @@ Each phase needs the previous one accepted by the supervisor. Acceptance always 
 | 3A | 3A.1 project authentication; 3A.2 abuse protection and remaining scheduling review | Cross-project access denied; limits and revocation tested; public API remains closed until release gates |
 | 3B | Metrics and monitoring dashboard | No privileged key in bundle; read-only; owner browser verification, build and tests |
 | 4 | 4A security review; 4B fault simulation; 4C benchmarking | Findings resolved or documented; reproducible results with hardware and versions |
-| 5 | Deployment, documentation, public release | HTTPS deployment; safe public demo |
+| 5A | Container packaging, migration/startup gates, CI | Isolated stack smoke and remote native/frontend checks pass |
+| 5B | Cloud deployment and safe public demo | HTTPS, security and operations gates verified |
+| 5C | Documentation, architecture diagrams and release | Release checklist and traceable evidence |
 | 6 | Resume integration and interview preparation | Claims traceable to evidence; owner can explain the system |
 
 Phases run in this order, each depending on the one before. React, TypeScript and Vite arrive in 3B.

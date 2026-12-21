@@ -136,3 +136,11 @@ No releases yet.
 - Owner regression: 349 unit and 216 integration passed (2 skips); lint,
   format and diff clean. Lock check and Git checkpoint pending. See benchmark
   report for methodology, raw evidence and limits.
+
+### Phase 5A candidate
+- Phase 4C checkpoint b87fda4 / phase-4c confirmed pushed by owner; lock check passed.
+- Add locked non-root Python container, private Compose sandbox with migration gate,
+  bounded restart policy and real HTTP smoke check. Existing native setup unchanged.
+- Extend CI with dashboard tests/build and container smoke, including worker restart.
+- No new runtime dependencies, schema changes, public routes or deployed cloud service.
+  Docker Engine and remote CI verification pending.

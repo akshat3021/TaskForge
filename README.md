@@ -2,16 +2,22 @@
 
 A background job processing engine on PostgreSQL, built to study concurrency control, crash recovery and reliable delivery.
 
-**Status: Phase 4B accepted and pushed; Phase 4C local benchmark baseline verified, Git checkpoint pending.** See [PROJECT_STATE.md](PROJECT_STATE.md).
+**Status: Phase 4C accepted and pushed (b87fda4); Phase 5A container/CI candidate awaits remote verification.** See [PROJECT_STATE.md](PROJECT_STATE.md).
 
 | Implemented | Planned (not built) |
 |---|---|
 | Job submission, idempotency, queries; project API keys; queue quotas and rate limits | Distributed/edge admission controls and retention |
-| Workers: claim, run, lease renewal, retries, dead-letter | Deployment restart policy |
+| Workers: claim, run, lease renewal, retries, dead-letter | Production restart/operations verification |
 | Worker heartbeats and `GET /api/v1/workers` health; operator monitoring metrics | Historical metrics retention |
-| Expired-lease recovery; handler watchdog | Fault simulation verification and benchmarks |
+| Expired-lease recovery; handler watchdog | Additional workload scaling studies |
 | Validated configuration, JSON logging; local operator authentication | Production operator lifecycle |
 | Unit and PostgreSQL integration tests, CI definition; local React dashboard | Deployment verification |
+
+## Deployment rehearsal
+
+See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for the isolated Compose stack and
+CI smoke verification. It publishes no ports and leaves production job routes
+closed; Docker remains optional for native development.
 
 ## Setup
 

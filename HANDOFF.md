@@ -2,8 +2,8 @@
 
 **Owner:** Akshat Aswal
 **Last confirmed update:** 2026-12-21
-**Work status:** ACTIVE — Phase 4C benchmark baseline verified; Git checkpoint pending. Phase 5 not started.
-**Last accepted source checkpoint:** `41f8263`, tag `phase-4b`, clean main synchronized with origin (owner Git output).
+**Work status:** ACTIVE — Phase 5A isolated container/CI candidate; remote verification pending.
+**Last accepted source checkpoint:** `b87fda4`, tag `phase-4c`, clean main synchronized with origin (owner Git output).
 **Latest verified implementation:** Phase 4B real PostgreSQL connection-loss resilience, accepted on owner Windows evidence.
 
 ## 1. Start here in a new chat or agent session
@@ -65,8 +65,8 @@ adoption, exactly-once execution, or measured throughput.
 | 3A.1 | Project API keys and tenant isolation | ef71569 (phase-3a1) |
 | 3A.2 | Resource quotas and rate limiting, scheduling review | a5f4a1c (phase-3a2) |
 | 3B | Metrics, operator monitoring and developer dashboard | Backend b80ad55; dashboard 383d958 (phase-3b); docs a46bc30 |
-| 4 | Security review, fault simulation, reproducible benchmarking | 4A accepted at 6e07fcd; 4B accepted at 41f8263; 4C owner baseline verified, checkpoint pending |
-| 5 | Deployment and public release | Not started |
+| 4 | Security review, fault simulation, reproducible benchmarking | 4A accepted at 6e07fcd; 4B accepted at 41f8263; 4C accepted at b87fda4 (phase-4c) |
+| 5 | Deployment and public release | 5A isolated Compose and CI candidate; 5B/5C not started |
 | 6 | Resume integration and interview preparation | Not started |
 
 The six distinct accepted source commits through 2C.2 are represented
@@ -232,7 +232,7 @@ repeat before committing. Git checkpoint pending. No server-wide stop or fault i
 Owner confirmed clean pushed 41f8263 (phase-4b), final lock/lint/format
 passed (92 files). Phase 4C harness adds dedicated marked benchmark database
 and authenticated submission/drain measurements; see docs/BENCHMARKS.md.
-Owner Windows: targeted benchmark suite 22 passed, full unit 349 passed, integration 216 passed (2 skips); Ruff/diff clean. Smoke and all 15 baseline trials verified. Raw JSON and interpretation in docs/BENCHMARKS.md. Owner lock check still required before Git commit/tag. After confirmation proceed to Phase 5 deployment planning, preserving limitations and public-exposure gates.
+Owner Windows: targeted benchmark suite 22 passed, full unit 349 passed, integration 216 passed (2 skips); Ruff/diff clean. Smoke and all 15 baseline trials verified. Raw JSON and interpretation in docs/BENCHMARKS.md. Owner confirmed lock check, clean main at b87fda4 and pushed phase-4c. Phase 5A candidate adds isolated Compose rehearsal, non-root locked image, explicit migrate gate and CI dashboard/container smoke jobs. See docs/DEPLOYMENT.md. Remote checks pending; do not tag until verified.
 Do not overwrite the repository using a backup ZIP.
 
 ## 6. Open engineering risks / future scope
@@ -240,7 +240,7 @@ Do not overwrite the repository using a backup ZIP.
 - Intermittent short-lease renewal failure observed on Windows; isolated reruns
   and final suite passed, cause unresolved. Do not weaken fencing or blindly
   increase timeouts just to turn a failing test green.
-- All-busy/stopped workers delay recovery; no automatic restart policy yet.
+- All-busy/stopped workers delay recovery; bounded container restart policy in Phase 5A candidate, runtime verification pending.
   Watchdog cannot run while process/GIL frozen and does not supervise database
   claim/finalization network stalls. Lease expiry does not prove execution stopped.
 - New global monitoring API requires an opt-in operator token; legacy trusted-local worker listing remains.
@@ -248,7 +248,7 @@ Do not overwrite the repository using a backup ZIP.
   production operator access and safe public demo remain pending.
 - Strict priority/fairness is not guaranteed with SKIP LOCKED and no ageing.
 - Exact Windows Ctrl+C semantics, remote CI, Docker and deployment verification
-  remain incomplete. No measured performance results or public deployment.
+  remain incomplete. Measured local baseline is recorded in docs/BENCHMARKS.md; no public deployment.
 
 ## 7. Handoff maintenance contract
 

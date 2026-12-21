@@ -451,3 +451,13 @@ deadline covers streaming after authentication, not TCP or database time.
 Origin/Fetch Metadata checks supplement loopback Host/client checks, not
 authentication; browser monitoring uses the local Vite proxy. See
 docs/SECURITY_REVIEW.md for limitations and remaining public release gates.
+
+### Phase 5A packaging and verification boundary
+
+The same locked Python image runs migration, API and worker as separate
+processes. The isolated Compose rehearsal uses a dedicated PostgreSQL 17
+volume, a migration-success gate, schema-aware readiness, and bounded
+nonzero-exit restart policies. No port is published; the authenticated
+local API binds inside its own container. The frontend is built separately
+in CI. Production routes and worker guards are unchanged. Container and
+remote CI acceptance are pending. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md).

@@ -1,5 +1,28 @@
 # Test report
 
+## Phase 5A candidate — sandbox (2026-12-21)
+
+Owner confirmed Phase 4C b87fda4 and phase-4c pushed, clean main and
+lock check passed (35 packages). Candidate based on matching saved archive.
+
+| Check | Result |
+|---|---|
+| uv lock --check | Passed (35 packages) |
+| Ruff lint and format | Passed (99 Python files) |
+| Full unit suite | 357 passed in 16.28 s (8 new guard tests) |
+| Integration collection | 218 collected |
+| Static YAML parse / migration gate / no host ports | Passed |
+| Full PostgreSQL integration | NOT RUN: no PostgreSQL server in sandbox |
+| Container build, Compose startup, live smoke and restart | NOT RUN: no Docker Engine in sandbox |
+| Dashboard install and tests/build | NOT RUN: offline npm cache lacks locked Vite archive |
+| Remote GitHub Actions | Pending owner push and evidence |
+
+No application logic, dependency lock or migration changes. Real smoke
+uses authenticated HTTP inside the API container, separate worker, dedicated
+PostgreSQL and credential revocation; fixture guard refuses non-sandbox
+configuration. No public deployment or production readiness claimed.
+See docs/DEPLOYMENT.md for acceptance commands and limitations.
+
 ## Phase 4C — owner Windows verification (2026-12-21)
 
 | Check | Result |
