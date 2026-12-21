@@ -2,7 +2,7 @@
 
 A background job processing engine on PostgreSQL, built to study concurrency control, crash recovery and reliable delivery.
 
-**Status: Phase 4B fault simulation verified on owner Windows; Git checkpoint pending.** See [PROJECT_STATE.md](PROJECT_STATE.md).
+**Status: Phase 4B accepted and pushed; Phase 4C local benchmark baseline verified, Git checkpoint pending.** See [PROJECT_STATE.md](PROJECT_STATE.md).
 
 | Implemented | Planned (not built) |
 |---|---|
@@ -310,3 +310,16 @@ See [docs/FAULT_SIMULATION.md](docs/FAULT_SIMULATION.md) for the fault matrix,
 disposable database constraints, expected invariants and execution commands.
 The five new tests terminate only test-created PostgreSQL client connections,
 not the shared database server. No real-server outage or benchmark is claimed.
+
+
+## Performance benchmarking (Phase 4C)
+
+See [docs/BENCHMARKS.md](docs/BENCHMARKS.md) for the distinct disposable
+benchmark database, authenticated ASGI submission workload, real worker
+process scaling, integrity checks and JSON reporting. On Windows 10 with
+two logical CPUs and PostgreSQL 17.12, all 15 trials verified 60 jobs each.
+Median submission throughput was 32.52 jobs/s (1 client) and 37.06 jobs/s
+(4 clients); median drain throughput was 33.37, 32.96 and 21.84 jobs/s
+(1, 2 and 4 workers). These are separate lightweight local workloads, not
+production capacity or network-latency estimates. See the measured report
+for raw data, observed variability and deferred workload studies.

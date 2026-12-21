@@ -1,0 +1,984 @@
+{
+  "format_version": 1,
+  "started_at_utc": "2026-12-21T17:31:35.300273+00:00",
+  "hardware": {
+    "platform": "Windows-10-10.0.19045-SP0",
+    "processor": "Intel64 Family 6 Model 69 Stepping 1, GenuineIntel",
+    "logical_cpus": 2,
+    "python": "3.12.10",
+    "postgresql": "17.12"
+  },
+  "source": {
+    "git_head": "41f8263dd72cd1864f4d143dacfbbcc6b8b2e7a9",
+    "git_dirty": true,
+    "harness_sha256": "981deab6cdea9435006ab1a9c8f447d0cdf4394de39975ddf0b5b974d6effa02"
+  },
+  "workload": {
+    "task_type": "math.sum",
+    "payload": {
+      "values": [
+        10,
+        20,
+        30,
+        40
+      ]
+    },
+    "max_attempts": 1
+  },
+  "settings": {
+    "jobs_per_trial": 60,
+    "repeats": 3,
+    "submission_clients": [
+      1,
+      4
+    ],
+    "worker_counts": [
+      1,
+      2,
+      4
+    ],
+    "transport": "in-process ASGI, authenticated, PostgreSQL loopback",
+    "pool_size": 4,
+    "max_overflow": 4,
+    "project_and_local_rate_limits_per_minute": 100000,
+    "api_max_active_jobs": 1000,
+    "api_local_max_in_flight": 32,
+    "db_lock_timeout_ms": 5000,
+    "db_statement_timeout_ms": 10000,
+    "worker_lease_seconds": 30,
+    "worker_renew_interval_seconds": 5.0,
+    "worker_poll_seconds": [
+      0.5,
+      2.0
+    ],
+    "worker_recovery_interval_seconds": 5.0
+  },
+  "trials": [
+    {
+      "kind": "submission",
+      "clients": 1,
+      "jobs": 60,
+      "wall_seconds": 1.6354008000053,
+      "jobs_per_second": 36.688254035222165,
+      "latency": {
+        "count": 60,
+        "mean_ms": 27.202,
+        "p50_ms": 24.358,
+        "p95_ms": 30.959,
+        "p99_ms": 104.221,
+        "max_ms": 104.221
+      },
+      "samples_ms": [
+        104.221,
+        28.771,
+        25.138,
+        25.399,
+        25.452,
+        24.863,
+        24.39,
+        24.288,
+        24.227,
+        24.532,
+        24.243,
+        30.959,
+        24.446,
+        24.715,
+        23.476,
+        24.125,
+        23.742,
+        24.09,
+        23.951,
+        24.163,
+        24.23,
+        24.071,
+        24.049,
+        23.626,
+        23.789,
+        24.137,
+        25.892,
+        24.278,
+        24.358,
+        25.003,
+        24.364,
+        23.46,
+        23.888,
+        24.298,
+        24.406,
+        24.933,
+        24.598,
+        24.278,
+        24.04,
+        24.287,
+        23.718,
+        24.5,
+        23.526,
+        24.055,
+        23.696,
+        76.98,
+        40.09,
+        25.963,
+        23.818,
+        24.105,
+        23.441,
+        24.833,
+        24.62,
+        26.225,
+        25.817,
+        25.96,
+        25.603,
+        26.531,
+        26.497,
+        26.992
+      ],
+      "process_cpu_seconds": 1.1875,
+      "process_peak_rss_bytes": 91631616,
+      "verified_jobs": 60,
+      "repeat": 1
+    },
+    {
+      "kind": "submission",
+      "clients": 4,
+      "jobs": 60,
+      "wall_seconds": 1.521327400005248,
+      "jobs_per_second": 39.43924233520873,
+      "latency": {
+        "count": 60,
+        "mean_ms": 99.797,
+        "p50_ms": 78.859,
+        "p95_ms": 187.149,
+        "p99_ms": 715.729,
+        "max_ms": 715.729
+      },
+      "samples_ms": [
+        715.729,
+        92.566,
+        60.625,
+        117.286,
+        56.741,
+        74.901,
+        84.468,
+        108.475,
+        74.969,
+        73.103,
+        61.567,
+        51.384,
+        26.173,
+        25.805,
+        26.89,
+        28.709,
+        55.853,
+        33.139,
+        40.357,
+        50.308,
+        52.719,
+        187.149,
+        48.516,
+        112.568,
+        80.279,
+        98.937,
+        82.822,
+        85.68,
+        55.959,
+        86.199,
+        93.99,
+        79.355,
+        73.477,
+        192.823,
+        67.241,
+        48.987,
+        40.733,
+        43.96,
+        160.035,
+        59.806,
+        75.56,
+        78.859,
+        117.191,
+        122.735,
+        90.8,
+        82.004,
+        61.317,
+        105.821,
+        78.689,
+        58.657,
+        658.622,
+        92.474,
+        82.443,
+        94.743,
+        136.539,
+        104.083,
+        96.373,
+        69.589,
+        80.806,
+        90.258
+      ],
+      "process_cpu_seconds": 1.375,
+      "process_peak_rss_bytes": 92536832,
+      "verified_jobs": 60,
+      "repeat": 1
+    },
+    {
+      "kind": "drain",
+      "workers": 1,
+      "jobs": 60,
+      "wall_seconds": 1.5560962000017753,
+      "jobs_per_second": 38.55802745352861,
+      "attempt_duration": {
+        "count": 60,
+        "mean_ms": 10.82,
+        "p50_ms": 10.089,
+        "p95_ms": 12.67,
+        "p99_ms": 34.692,
+        "max_ms": 34.692
+      },
+      "preloaded_queue_wait": {
+        "count": 60,
+        "mean_ms": 5473.161,
+        "p50_ms": 5501.718,
+        "p95_ms": 5621.848,
+        "p99_ms": 5632.847,
+        "max_ms": 5632.847
+      },
+      "worker_jobs": {
+        "bench-1": 60
+      },
+      "worker_resources": [
+        {
+          "name": "bench-1",
+          "cpu_seconds": 0.84375,
+          "peak_rss_bytes": 88764416
+        }
+      ],
+      "verified_jobs": 60,
+      "repeat": 1
+    },
+    {
+      "kind": "drain",
+      "workers": 2,
+      "jobs": 60,
+      "wall_seconds": 1.2577107999968575,
+      "jobs_per_second": 47.70572058389728,
+      "attempt_duration": {
+        "count": 60,
+        "mean_ms": 15.929,
+        "p50_ms": 12.876,
+        "p95_ms": 38.675,
+        "p99_ms": 45.941,
+        "max_ms": 45.941
+      },
+      "preloaded_queue_wait": {
+        "count": 60,
+        "mean_ms": 5304.636,
+        "p50_ms": 5332.106,
+        "p95_ms": 5635.825,
+        "p99_ms": 5663.619,
+        "max_ms": 5663.619
+      },
+      "worker_jobs": {
+        "bench-2": 30,
+        "bench-1": 30
+      },
+      "worker_resources": [
+        {
+          "name": "bench-1",
+          "cpu_seconds": 0.484375,
+          "peak_rss_bytes": 88748032
+        },
+        {
+          "name": "bench-2",
+          "cpu_seconds": 0.484375,
+          "peak_rss_bytes": 88928256
+        }
+      ],
+      "verified_jobs": 60,
+      "repeat": 1
+    },
+    {
+      "kind": "drain",
+      "workers": 4,
+      "jobs": 60,
+      "wall_seconds": 1.7352661000040825,
+      "jobs_per_second": 34.57682945564305,
+      "attempt_duration": {
+        "count": 60,
+        "mean_ms": 43.448,
+        "p50_ms": 38.461,
+        "p95_ms": 89.46,
+        "p99_ms": 120.845,
+        "max_ms": 120.845
+      },
+      "preloaded_queue_wait": {
+        "count": 60,
+        "mean_ms": 10609.771,
+        "p50_ms": 10616.074,
+        "p95_ms": 10892.153,
+        "p99_ms": 10913.863,
+        "max_ms": 10913.863
+      },
+      "worker_jobs": {
+        "bench-4": 14,
+        "bench-3": 15,
+        "bench-1": 16,
+        "bench-2": 15
+      },
+      "worker_resources": [
+        {
+          "name": "bench-1",
+          "cpu_seconds": 0.359375,
+          "peak_rss_bytes": 89034752
+        },
+        {
+          "name": "bench-2",
+          "cpu_seconds": 0.28125,
+          "peak_rss_bytes": 88739840
+        },
+        {
+          "name": "bench-3",
+          "cpu_seconds": 0.34375,
+          "peak_rss_bytes": 89112576
+        },
+        {
+          "name": "bench-4",
+          "cpu_seconds": 0.3125,
+          "peak_rss_bytes": 88813568
+        }
+      ],
+      "verified_jobs": 60,
+      "repeat": 1
+    },
+    {
+      "kind": "submission",
+      "clients": 1,
+      "jobs": 60,
+      "wall_seconds": 3.811906699993415,
+      "jobs_per_second": 15.74015439572633,
+      "latency": {
+        "count": 60,
+        "mean_ms": 63.47,
+        "p50_ms": 25.686,
+        "p95_ms": 159.937,
+        "p99_ms": 447.234,
+        "max_ms": 447.234
+      },
+      "samples_ms": [
+        35.893,
+        27.339,
+        24.767,
+        24.309,
+        24.896,
+        24.518,
+        24.192,
+        23.704,
+        24.916,
+        23.557,
+        23.793,
+        23.588,
+        23.947,
+        24.536,
+        24.246,
+        23.924,
+        24.093,
+        25.686,
+        24.536,
+        25.366,
+        24.871,
+        50.358,
+        102.921,
+        216.503,
+        55.822,
+        82.3,
+        86.628,
+        64.326,
+        130.63,
+        72.395,
+        59.399,
+        145.544,
+        117.725,
+        117.603,
+        105.721,
+        95.869,
+        85.602,
+        113.837,
+        207.992,
+        154.013,
+        159.937,
+        43.307,
+        447.234,
+        158.688,
+        30.443,
+        26.141,
+        25.224,
+        24.863,
+        27.337,
+        24.929,
+        24.358,
+        24.566,
+        24.415,
+        26.075,
+        25.025,
+        24.654,
+        24.359,
+        23.861,
+        25.053,
+        25.881
+      ],
+      "process_cpu_seconds": 1.359375,
+      "process_peak_rss_bytes": 94474240,
+      "verified_jobs": 60,
+      "repeat": 2
+    },
+    {
+      "kind": "submission",
+      "clients": 4,
+      "jobs": 60,
+      "wall_seconds": 1.6190991999974358,
+      "jobs_per_second": 37.05764291656436,
+      "latency": {
+        "count": 60,
+        "mean_ms": 106.31,
+        "p50_ms": 82.961,
+        "p95_ms": 310.292,
+        "p99_ms": 558.265,
+        "max_ms": 558.265
+      },
+      "samples_ms": [
+        278.932,
+        39.161,
+        45.292,
+        153.699,
+        103.765,
+        80.117,
+        78.053,
+        78.981,
+        221.578,
+        94.724,
+        79.086,
+        60.784,
+        86.952,
+        84.817,
+        64.419,
+        67.742,
+        52.957,
+        45.104,
+        26.051,
+        26.436,
+        24.954,
+        26.376,
+        27.729,
+        60.148,
+        49.853,
+        41.491,
+        29.849,
+        66.402,
+        59.977,
+        95.19,
+        85.055,
+        123.728,
+        310.292,
+        81.613,
+        147.673,
+        82.961,
+        100.221,
+        446.41,
+        126.844,
+        87.885,
+        84.461,
+        123.467,
+        258.8,
+        83.099,
+        58.377,
+        58.525,
+        93.654,
+        85.129,
+        86.971,
+        558.265,
+        85.043,
+        83.85,
+        71.486,
+        313.744,
+        76.564,
+        90.693,
+        84.266,
+        74.055,
+        78.05,
+        86.782
+      ],
+      "process_cpu_seconds": 1.375,
+      "process_peak_rss_bytes": 95371264,
+      "verified_jobs": 60,
+      "repeat": 2
+    },
+    {
+      "kind": "drain",
+      "workers": 1,
+      "jobs": 60,
+      "wall_seconds": 1.7982545000049868,
+      "jobs_per_second": 33.36568878311363,
+      "attempt_duration": {
+        "count": 60,
+        "mean_ms": 12.386,
+        "p50_ms": 10.486,
+        "p95_ms": 12.426,
+        "p99_ms": 89.862,
+        "max_ms": 89.862
+      },
+      "preloaded_queue_wait": {
+        "count": 60,
+        "mean_ms": 6290.53,
+        "p50_ms": 6367.127,
+        "p95_ms": 6518.094,
+        "p99_ms": 6528.194,
+        "max_ms": 6528.194
+      },
+      "worker_jobs": {
+        "bench-1": 60
+      },
+      "worker_resources": [
+        {
+          "name": "bench-1",
+          "cpu_seconds": 0.796875,
+          "peak_rss_bytes": 88772608
+        }
+      ],
+      "verified_jobs": 60,
+      "repeat": 2
+    },
+    {
+      "kind": "drain",
+      "workers": 2,
+      "jobs": 60,
+      "wall_seconds": 2.3300548999977764,
+      "jobs_per_second": 25.7504662229449,
+      "attempt_duration": {
+        "count": 60,
+        "mean_ms": 37.925,
+        "p50_ms": 28.214,
+        "p95_ms": 81.251,
+        "p99_ms": 136.608,
+        "max_ms": 136.608
+      },
+      "preloaded_queue_wait": {
+        "count": 60,
+        "mean_ms": 9349.489,
+        "p50_ms": 9374.071,
+        "p95_ms": 9561.01,
+        "p99_ms": 9599.898,
+        "max_ms": 9599.898
+      },
+      "worker_jobs": {
+        "bench-1": 29,
+        "bench-2": 31
+      },
+      "worker_resources": [
+        {
+          "name": "bench-1",
+          "cpu_seconds": 0.671875,
+          "peak_rss_bytes": 89088000
+        },
+        {
+          "name": "bench-2",
+          "cpu_seconds": 0.5625,
+          "peak_rss_bytes": 89059328
+        }
+      ],
+      "verified_jobs": 60,
+      "repeat": 2
+    },
+    {
+      "kind": "drain",
+      "workers": 4,
+      "jobs": 60,
+      "wall_seconds": 2.9121678000010434,
+      "jobs_per_second": 20.60320837280685,
+      "attempt_duration": {
+        "count": 60,
+        "mean_ms": 108.787,
+        "p50_ms": 70.408,
+        "p95_ms": 250.096,
+        "p99_ms": 280.976,
+        "max_ms": 280.976
+      },
+      "preloaded_queue_wait": {
+        "count": 60,
+        "mean_ms": 11314.489,
+        "p50_ms": 11322.616,
+        "p95_ms": 11458.64,
+        "p99_ms": 11478.072,
+        "max_ms": 11478.072
+      },
+      "worker_jobs": {
+        "bench-1": 15,
+        "bench-2": 16,
+        "bench-3": 14,
+        "bench-4": 15
+      },
+      "worker_resources": [
+        {
+          "name": "bench-1",
+          "cpu_seconds": 0.421875,
+          "peak_rss_bytes": 88621056
+        },
+        {
+          "name": "bench-2",
+          "cpu_seconds": 0.25,
+          "peak_rss_bytes": 88481792
+        },
+        {
+          "name": "bench-3",
+          "cpu_seconds": 0.234375,
+          "peak_rss_bytes": 88588288
+        },
+        {
+          "name": "bench-4",
+          "cpu_seconds": 0.3125,
+          "peak_rss_bytes": 88666112
+        }
+      ],
+      "verified_jobs": 60,
+      "repeat": 2
+    },
+    {
+      "kind": "submission",
+      "clients": 1,
+      "jobs": 60,
+      "wall_seconds": 1.8450431000019307,
+      "jobs_per_second": 32.51956553206655,
+      "latency": {
+        "count": 60,
+        "mean_ms": 30.699,
+        "p50_ms": 26.007,
+        "p95_ms": 44.128,
+        "p99_ms": 85.226,
+        "max_ms": 85.226
+      },
+      "samples_ms": [
+        36.474,
+        32.621,
+        25.423,
+        85.226,
+        25.922,
+        25.134,
+        24.979,
+        45.469,
+        24.295,
+        33.809,
+        25.186,
+        26.336,
+        26.44,
+        25.298,
+        24.601,
+        24.904,
+        35.103,
+        41.54,
+        25.833,
+        24.31,
+        25.484,
+        37.767,
+        24.863,
+        24.69,
+        26.087,
+        32.056,
+        24.994,
+        30.449,
+        24.5,
+        26.007,
+        30.708,
+        44.128,
+        33.361,
+        30.37,
+        24.892,
+        25.274,
+        48.042,
+        25.919,
+        24.914,
+        29.419,
+        25.443,
+        40.713,
+        41.555,
+        24.942,
+        24.862,
+        38.834,
+        25.079,
+        43.169,
+        34.033,
+        30.254,
+        34.385,
+        32.024,
+        24.58,
+        30.613,
+        25.116,
+        24.817,
+        29.97,
+        25.253,
+        27.527,
+        25.955
+      ],
+      "process_cpu_seconds": 1.21875,
+      "process_peak_rss_bytes": 96645120,
+      "verified_jobs": 60,
+      "repeat": 3
+    },
+    {
+      "kind": "submission",
+      "clients": 4,
+      "jobs": 60,
+      "wall_seconds": 1.7960160999937216,
+      "jobs_per_second": 33.40727290819372,
+      "latency": {
+        "count": 60,
+        "mean_ms": 118.024,
+        "p50_ms": 94.038,
+        "p95_ms": 253.278,
+        "p99_ms": 651.673,
+        "max_ms": 651.673
+      },
+      "samples_ms": [
+        433.273,
+        77.219,
+        101.121,
+        236.516,
+        64.234,
+        79.296,
+        101.44,
+        94.381,
+        99.681,
+        111.991,
+        121.103,
+        89.932,
+        108.483,
+        76.433,
+        496.895,
+        133.718,
+        244.66,
+        91.931,
+        78.225,
+        106.721,
+        112.284,
+        71.558,
+        115.046,
+        112.081,
+        115.537,
+        104.659,
+        54.321,
+        32.41,
+        26.213,
+        29.055,
+        33.207,
+        25.409,
+        32.7,
+        32.902,
+        52.713,
+        75.855,
+        70.851,
+        75.969,
+        126.886,
+        253.278,
+        87.211,
+        120.064,
+        100.274,
+        131.075,
+        69.556,
+        118.712,
+        100.673,
+        84.914,
+        651.673,
+        205.209,
+        84.504,
+        82.261,
+        91.812,
+        79.926,
+        102.114,
+        117.149,
+        115.819,
+        94.038,
+        70.195,
+        74.067
+      ],
+      "process_cpu_seconds": 1.390625,
+      "process_peak_rss_bytes": 96677888,
+      "verified_jobs": 60,
+      "repeat": 3
+    },
+    {
+      "kind": "drain",
+      "workers": 1,
+      "jobs": 60,
+      "wall_seconds": 2.115402499999618,
+      "jobs_per_second": 28.36339656401599,
+      "attempt_duration": {
+        "count": 60,
+        "mean_ms": 16.027,
+        "p50_ms": 12.439,
+        "p95_ms": 25.969,
+        "p99_ms": 62.129,
+        "max_ms": 62.129
+      },
+      "preloaded_queue_wait": {
+        "count": 60,
+        "mean_ms": 6261.107,
+        "p50_ms": 6232.415,
+        "p95_ms": 6375.694,
+        "p99_ms": 6398.548,
+        "max_ms": 6398.548
+      },
+      "worker_jobs": {
+        "bench-1": 60
+      },
+      "worker_resources": [
+        {
+          "name": "bench-1",
+          "cpu_seconds": 1.078125,
+          "peak_rss_bytes": 89223168
+        }
+      ],
+      "verified_jobs": 60,
+      "repeat": 3
+    },
+    {
+      "kind": "drain",
+      "workers": 2,
+      "jobs": 60,
+      "wall_seconds": 1.82022720000532,
+      "jobs_per_second": 32.96291803563019,
+      "attempt_duration": {
+        "count": 60,
+        "mean_ms": 28.729,
+        "p50_ms": 27.082,
+        "p95_ms": 45.911,
+        "p99_ms": 82.16,
+        "max_ms": 82.16
+      },
+      "preloaded_queue_wait": {
+        "count": 60,
+        "mean_ms": 8107.442,
+        "p50_ms": 8111.647,
+        "p95_ms": 8259.891,
+        "p99_ms": 8323.175,
+        "max_ms": 8323.175
+      },
+      "worker_jobs": {
+        "bench-2": 29,
+        "bench-1": 31
+      },
+      "worker_resources": [
+        {
+          "name": "bench-1",
+          "cpu_seconds": 0.453125,
+          "peak_rss_bytes": 89120768
+        },
+        {
+          "name": "bench-2",
+          "cpu_seconds": 0.546875,
+          "peak_rss_bytes": 88961024
+        }
+      ],
+      "verified_jobs": 60,
+      "repeat": 3
+    },
+    {
+      "kind": "drain",
+      "workers": 4,
+      "jobs": 60,
+      "wall_seconds": 2.7474988999965717,
+      "jobs_per_second": 21.83804332008099,
+      "attempt_duration": {
+        "count": 60,
+        "mean_ms": 83.317,
+        "p50_ms": 55.154,
+        "p95_ms": 154.1,
+        "p99_ms": 654.444,
+        "max_ms": 654.444
+      },
+      "preloaded_queue_wait": {
+        "count": 60,
+        "mean_ms": 13737.167,
+        "p50_ms": 13773.29,
+        "p95_ms": 13906.623,
+        "p99_ms": 13932.575,
+        "max_ms": 13932.575
+      },
+      "worker_jobs": {
+        "bench-1": 16,
+        "bench-3": 14,
+        "bench-4": 15,
+        "bench-2": 15
+      },
+      "worker_resources": [
+        {
+          "name": "bench-1",
+          "cpu_seconds": 0.296875,
+          "peak_rss_bytes": 88899584
+        },
+        {
+          "name": "bench-2",
+          "cpu_seconds": 0.3125,
+          "peak_rss_bytes": 89493504
+        },
+        {
+          "name": "bench-3",
+          "cpu_seconds": 0.3125,
+          "peak_rss_bytes": 89128960
+        },
+        {
+          "name": "bench-4",
+          "cpu_seconds": 0.328125,
+          "peak_rss_bytes": 88920064
+        }
+      ],
+      "verified_jobs": 60,
+      "repeat": 3
+    }
+  ],
+  "summary": [
+    {
+      "kind": "submission",
+      "clients": 1,
+      "runs": 3,
+      "median_jobs_per_second": 32.52,
+      "min_jobs_per_second": 15.74,
+      "max_jobs_per_second": 36.688,
+      "median_trial_latency_ms": {
+        "p50_ms": 25.686,
+        "p95_ms": 44.128,
+        "p99_ms": 104.221
+      }
+    },
+    {
+      "kind": "submission",
+      "clients": 4,
+      "runs": 3,
+      "median_jobs_per_second": 37.058,
+      "min_jobs_per_second": 33.407,
+      "max_jobs_per_second": 39.439,
+      "median_trial_latency_ms": {
+        "p50_ms": 82.961,
+        "p95_ms": 253.278,
+        "p99_ms": 651.673
+      }
+    },
+    {
+      "kind": "drain",
+      "workers": 1,
+      "runs": 3,
+      "median_jobs_per_second": 33.366,
+      "min_jobs_per_second": 28.363,
+      "max_jobs_per_second": 38.558
+    },
+    {
+      "kind": "drain",
+      "workers": 2,
+      "runs": 3,
+      "median_jobs_per_second": 32.963,
+      "min_jobs_per_second": 25.75,
+      "max_jobs_per_second": 47.706
+    },
+    {
+      "kind": "drain",
+      "workers": 4,
+      "runs": 3,
+      "median_jobs_per_second": 21.838,
+      "min_jobs_per_second": 20.603,
+      "max_jobs_per_second": 34.577
+    }
+  ],
+  "finished_at_utc": "2026-12-21T17:33:30.217083+00:00"
+}

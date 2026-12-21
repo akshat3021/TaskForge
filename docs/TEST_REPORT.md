@@ -1,5 +1,35 @@
 # Test report
 
+## Phase 4C — owner Windows verification (2026-12-21)
+
+| Check | Result |
+|---|---|
+| Benchmark unit suite | 22 passed in 4.09 s |
+| Full unit | 349 passed in 55.93 s |
+| Full integration | 216 passed, 2 skipped in 241.69 s |
+| Ruff lint and format | Passed (96 files) |
+| Git diff whitespace | Passed |
+| Benchmark smoke | 4 trials, 5 verified jobs each |
+| Full baseline | 15 trials, 60 verified jobs each |
+| Owner lock check | Not supplied for Phase 4C; run before commit |
+
+Total 565 backend automated passes (targeted suite included in unit total),
+2 platform skips, no failures. Owner-created dedicated database with exact
+disposable marker. Raw report, environment, source hash, measured results,
+resource and workload limitations: [BENCHMARKS.md](BENCHMARKS.md).
+Owner Git checkpoint pending. No runtime, migration or dependency changes.
+
+## Phase 4C candidate — sandbox (2026-12-21)
+
+Baseline owner-confirmed 41f8263, tag phase-4b, clean main. Final owner
+Phase 4B lock/lint/format passed (92 files). New harness only; no runtime,
+frontend, schema or dependency changes. Locked sync, lock check, Ruff lint
+and format (96 Python files), 349 unit tests (22 new) passed. Integration
+collection: 218 tests. Missing benchmark URL refused with nonzero exit and
+no output report. No local PostgreSQL server: actual smoke, full benchmark
+and full integration execution NOT RUN here. Measured owner results pending.
+See docs/BENCHMARKS.md for methods and deferred workload studies.
+
 ## Phase 4B — owner Windows verification (2026-12-21)
 
 Owner terminal evidence, Windows Python 3.12.10, pytest 9.2.0, baseline

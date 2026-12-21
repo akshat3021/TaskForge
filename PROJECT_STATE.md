@@ -1,6 +1,6 @@
 # Project state
 
-**Status: PHASE_4B_VERIFIED_AWAITING_CHECKPOINT** · Checkpoint review: 2026-12-21
+**Status: PHASE_4C_VERIFIED_AWAITING_CHECKPOINT** · Checkpoint review: 2026-12-21
 
 ## Phase history
 Phases 0 to 2C.2 accepted for checkpoint; Phase 2 is complete. Phase 3A.1 runtime verification and Git checkpoint complete (ef71569, phase-3a1); 3A.2 accepted and pushed as a5f4a1c (phase-3a2); Phase 3B monitoring backend accepted on owner Windows and pushed at b80ad55 (phase-3b-monitoring); dashboard accepted and pushed at 383d958 (phase-3b); final documentation a46bc30 pushed. Phase 2A was verified on the owner's Windows laptop, committed as `dee6b40` and pushed.
@@ -153,9 +153,12 @@ in sandbox (no server). Owner Windows: targeted fault suite 5 passed in
 19.04 s; full integration 216 passed, 2 skips in 294.03 s; full unit 327
 passed in 87.96 s; diff check clean. Targeted cases are included in full
 counts (543 backend passes). Lock/lint/format passed in sandbox; repeat on
-owner Windows before committing. Apply documentation checkpoint and push
-main plus annotated phase-4b tag; record the actual commit next phase. Phase 4C benchmarking
-remains pending; no deployment or release authorized.
+owner Windows before committing. Owner confirmed commit 41f8263, annotated phase-4b tag pushed and clean main,
+lock/lint/format passed (92 files). Phase 4C benchmark harness candidate
+uses a separate marked taskforge_bench database, real authenticated ASGI
+submission and separate worker processes, exact job/attempt/event checks,
+CPU/RSS and JSON reports. See docs/BENCHMARKS.md. Owner Windows: 22 targeted benchmark tests, 349 unit passes, 216 integration passes and 2 skips; lint/format and diff passed. Smoke completed (4 trials); full benchmark completed (15 trials with 60 verified jobs each). Median authenticated ASGI submission: 32.52/37.06 jobs/s (1/4 clients); median drain: 33.37/32.96/21.84 jobs/s (1/2/4 workers). Raw evidence and limitations in docs/BENCHMARKS.md. Lock check on owner not supplied for this phase; run before committing. Git checkpoint pending; Phase 5 not started.
+No deployment or release authorized.
 
 ## Blockers
 

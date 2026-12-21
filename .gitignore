@@ -19,6 +19,7 @@ htmlcov/
 node_modules/
 
 # Local data and logs
+benchmark-results/
 *.log
 *.sqlite
 *.db

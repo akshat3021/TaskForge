@@ -123,3 +123,16 @@ No releases yet.
 - No runtime code, dependency or schema change. Owner Windows: five fault
   tests, 327 unit tests and 216 integration tests passed (2 platform skips).
   Git checkpoint pending.
+
+
+### Phase 4C
+- Added a bounded, reproducible authenticated ASGI submission and worker
+  queue-drain benchmark harness with separate disposable database, warmup,
+  repeated profiles, latency percentiles, worker distribution, CPU/RSS and
+  validated JSON reporting. No runtime or schema change.
+- Owner Windows baseline: 15 trials, 900 verified jobs including 540 completed
+  worker-drain jobs. Median submission 32.52/37.06 jobs/s (1/4 clients);
+  median drain 33.37/32.96/21.84 jobs/s (1/2/4 workers).
+- Owner regression: 349 unit and 216 integration passed (2 skips); lint,
+  format and diff clean. Lock check and Git checkpoint pending. See benchmark
+  report for methodology, raw evidence and limits.
