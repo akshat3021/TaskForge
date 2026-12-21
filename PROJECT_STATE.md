@@ -1,6 +1,6 @@
 # Project state
 
-**Status: PHASE_4A_ACCEPTED_AWAITING_CHECKPOINT** · Checkpoint review: 2026-12-21
+**Status: PHASE_4B_VERIFIED_AWAITING_CHECKPOINT** · Checkpoint review: 2026-12-21
 
 ## Phase history
 Phases 0 to 2C.2 accepted for checkpoint; Phase 2 is complete. Phase 3A.1 runtime verification and Git checkpoint complete (ef71569, phase-3a1); 3A.2 accepted and pushed as a5f4a1c (phase-3a2); Phase 3B monitoring backend accepted on owner Windows and pushed at b80ad55 (phase-3b-monitoring); dashboard accepted and pushed at 383d958 (phase-3b); final documentation a46bc30 pushed. Phase 2A was verified on the owner's Windows laptop, committed as `dee6b40` and pushed.
@@ -143,10 +143,19 @@ polling/authentication checks passed. See docs/TEST_REPORT.md.
 
 ## Next verification gate
 
-Phase 4A is accepted on owner evidence. Apply the documentation checkpoint
-patch, commit from repository root, push main and annotated tag phase-4a.
-Record actual owner-confirmed commit in the next phase; do not invent it. Phase 4B fault simulation and 4C benchmarking
-remain pending. No deployment or release authorized.
+Phase 4A is accepted and owner confirmed clean main pushed at `6e07fcd`
+with annotated `phase-4a` tag. Phase 4B adds five actual PostgreSQL
+session termination tests covering claim, finish, recovery, readiness and
+pool reconnect. See [fault simulation](docs/FAULT_SIMULATION.md). No runtime
+code, dependency, schema or frontend change. Sandbox: 327 unit passes,
+218 integration collected, lint/format and lock passed. PostgreSQL NOT RUN
+in sandbox (no server). Owner Windows: targeted fault suite 5 passed in
+19.04 s; full integration 216 passed, 2 skips in 294.03 s; full unit 327
+passed in 87.96 s; diff check clean. Targeted cases are included in full
+counts (543 backend passes). Lock/lint/format passed in sandbox; repeat on
+owner Windows before committing. Apply documentation checkpoint and push
+main plus annotated phase-4b tag; record the actual commit next phase. Phase 4C benchmarking
+remains pending; no deployment or release authorized.
 
 ## Blockers
 

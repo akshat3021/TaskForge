@@ -2,14 +2,14 @@
 
 A background job processing engine on PostgreSQL, built to study concurrency control, crash recovery and reliable delivery.
 
-**Status: Phase 4A local security hardening accepted on owner Windows; Git checkpoint pending.** See [PROJECT_STATE.md](PROJECT_STATE.md).
+**Status: Phase 4B fault simulation verified on owner Windows; Git checkpoint pending.** See [PROJECT_STATE.md](PROJECT_STATE.md).
 
 | Implemented | Planned (not built) |
 |---|---|
 | Job submission, idempotency, queries; project API keys; queue quotas and rate limits | Distributed/edge admission controls and retention |
 | Workers: claim, run, lease renewal, retries, dead-letter | Deployment restart policy |
 | Worker heartbeats and `GET /api/v1/workers` health; operator monitoring metrics | Historical metrics retention |
-| Expired-lease recovery; handler watchdog | Fault simulation and benchmarks |
+| Expired-lease recovery; handler watchdog | Fault simulation verification and benchmarks |
 | Validated configuration, JSON logging; local operator authentication | Production operator lifecycle |
 | Unit and PostgreSQL integration tests, CI definition; local React dashboard | Deployment verification |
 
@@ -302,3 +302,11 @@ return 414 and slow body reads return 408. Cross-origin browser requests are
 denied; the existing local dashboard proxy remains supported. Project and
 operator responses are marked no-store. See [security review](docs/SECURITY_REVIEW.md)
 for limits and the verification gate. Do not expose this configuration publicly.
+
+
+## Failure simulation (Phase 4B)
+
+See [docs/FAULT_SIMULATION.md](docs/FAULT_SIMULATION.md) for the fault matrix,
+disposable database constraints, expected invariants and execution commands.
+The five new tests terminate only test-created PostgreSQL client connections,
+not the shared database server. No real-server outage or benchmark is claimed.

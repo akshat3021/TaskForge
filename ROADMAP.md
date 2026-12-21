@@ -1,6 +1,6 @@
 # Roadmap
 
-Current: Phases 0–3B accepted and pushed (dashboard `383d958`, tag `phase-3b`; final documentation `a46bc30`). Phase 4A local security hardening accepted; Git checkpoint pending. Phase 4B fault simulation and 4C reproducible benchmarking are pending. See PROJECT_STATE.md.
+Current: Phases 0–3B accepted and pushed (dashboard `383d958`, tag `phase-3b`; final documentation `a46bc30`). Phase 4A accepted and pushed at `6e07fcd` (phase-4a). Phase 4B fault simulation verified on owner Windows; Git checkpoint pending; 4C reproducible benchmarking pending. See PROJECT_STATE.md.
 
 Each phase needs the previous one accepted by the supervisor. Acceptance always includes passing checks, updated documentation and honest reporting. Do not renumber without approval.
 

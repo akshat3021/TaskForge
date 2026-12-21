@@ -2,8 +2,8 @@
 
 **Owner:** Akshat Aswal
 **Last confirmed update:** 2026-12-21
-**Work status:** ACTIVE — Phase 4A verified and accepted; Git checkpoint pending.
-**Last accepted source checkpoint:** `383d958`, tag `phase-3b`; latest accepted documentation `a46bc30` on main (owner Git output).
+**Work status:** ACTIVE — Phase 4B verified on owner Windows; Git checkpoint pending.
+**Last accepted source checkpoint:** `6e07fcd`, tag `phase-4a`, clean main synchronized with origin (owner Git output).
 **Latest verified implementation:** Phase 4A local request hardening and credential redaction, accepted on owner Windows evidence.
 
 ## 1. Start here in a new chat or agent session
@@ -65,7 +65,7 @@ adoption, exactly-once execution, or measured throughput.
 | 3A.1 | Project API keys and tenant isolation | ef71569 (phase-3a1) |
 | 3A.2 | Resource quotas and rate limiting, scheduling review | a5f4a1c (phase-3a2) |
 | 3B | Metrics, operator monitoring and developer dashboard | Backend b80ad55; dashboard 383d958 (phase-3b); docs a46bc30 |
-| 4 | Security review, fault simulation, reproducible benchmarking | 4A accepted, Git checkpoint pending; 4B/4C pending |
+| 4 | Security review, fault simulation, reproducible benchmarking | 4A accepted at 6e07fcd; 4B verified, checkpoint pending; 4C pending |
 | 5 | Deployment and public release | Not started |
 | 6 | Resume integration and interview preparation | Not started |
 
@@ -223,9 +223,13 @@ body deadline and log-token redaction; see docs/SECURITY_REVIEW.md.
 Sandbox: 327 unit passes, lock/lint/format and dependency audit passed.
 Owner Windows: 327 unit and 211 integration passes, 2 platform skips;
 lock/sync/Ruff/diff checks passed. Dashboard live overview, job/attempt history,
-new worker heartbeat and owner-confirmed remaining checks passed. Commit from
-repository root and push main and phase-4a tag before starting 4B. Phase 4B fault
-simulation and 4C reproducible benchmarks are pending.
+new worker heartbeat and owner-confirmed remaining checks passed. Owner confirmed commit 6e07fcd and phase-4a tag pushed. Phase 4B adds five
+real PostgreSQL fault tests (docs/FAULT_SIMULATION.md). Unit/lint/format and
+integration collection passed in sandbox. Owner Windows: five targeted faults
+passed (19.04 s), 216 integration passed and two skipped (294.03 s), 327 unit
+passed (87.96 s); diff check passed. Owner lock/lint/format output not supplied;
+repeat before committing. Git checkpoint pending. No server-wide stop or fault injection in runtime code.
+Phase 4C benchmarking remains pending.
 Do not overwrite the repository using a backup ZIP.
 
 ## 6. Open engineering risks / future scope

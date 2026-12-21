@@ -1,5 +1,42 @@
 # Test report
 
+## Phase 4B — owner Windows verification (2026-12-21)
+
+Owner terminal evidence, Windows Python 3.12.10, pytest 9.2.0, baseline
+6e07fcd (phase-4a). Disposable PostgreSQL migrations downgraded to base
+and upgraded to 0002 before the targeted suite.
+
+| Check | Result |
+|---|---|
+| Five real connection-loss tests | 5 passed in 19.04 s |
+| Full integration suite | 216 passed, 2 skipped in 294.03 s |
+| Full unit suite | 327 passed in 87.96 s |
+| git diff --check | Passed |
+| Owner lock/lint/format | Output not supplied; run before checkpoint |
+
+Claim outcome unknown was logged after forced disconnect; subsequent attempt
+started and finished. Finalization rollback/fencing and interrupted recovery
+batch assertions passed. Idle pool reconnect returned readiness 200, created
+a job (202) and replayed it (200). Mid-request termination yielded readiness
+503, liveness 200, then readiness 200. All five fault tests are included in
+the 216 integration passes. Total 543 backend passes, no failures and two
+expected Windows skips. These are functional test results, not latency or
+throughput benchmarks. Full-server outage, failover, remote CI and Docker
+not verified. No application code changed; documentation checkpoint pending.
+
+
+## Phase 4B candidate — sandbox (2026-12-21)
+
+Baseline: owner-confirmed Phase 4A 6e07fcd, tag phase-4a, clean main.
+Locked sync and lock check passed, Ruff lint and format passed (91 Python files).
+Linux/Python 3.12.16: 327 unit tests passed in 15.40 s. Full integration
+collection: 218 tests, including five new cases in test_faults.py.
+No PostgreSQL server installed, so real PostgreSQL execution NOT RUN.
+Expected Windows count after verification: 216 integration passes, 2 skips.
+No new frontend or runtime code. No full PostgreSQL service outage or
+benchmark claimed. See docs/FAULT_SIMULATION.md.
+
+
 ## Phase 4A — owner Windows acceptance (2026-12-21)
 
 Source baseline: a46bc30; Phase 4A patch applied cleanly from repository root.

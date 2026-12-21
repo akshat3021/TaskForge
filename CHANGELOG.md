@@ -114,3 +114,12 @@ No releases yet.
   (2 skips), lock/sync/lint/format/diff and dashboard compatibility verified.
   Git checkpoint pending.
 - No dependency or schema changes; production job routes remain disabled.
+
+
+### Phase 4B
+- Five PostgreSQL connection-termination fault tests for worker claim,
+  finalization, recovery batches, API pooled connection and readiness.
+- Documented fault matrix, shared-service safety and residual outage limits.
+- No runtime code, dependency or schema change. Owner Windows: five fault
+  tests, 327 unit tests and 216 integration tests passed (2 platform skips).
+  Git checkpoint pending.
