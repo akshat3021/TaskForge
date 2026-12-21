@@ -21,7 +21,12 @@ UNREACHABLE = "postgresql+psycopg://app:hunter2@127.0.0.1:1/taskforge"
 
 
 def local_app(**settings: Any) -> FastAPI:
-    defaults = {"environment": "local", "database_url": UNREACHABLE, "enabled_tasks": "math.sum"}
+    defaults = {
+        "api_auth_required": False,
+        "environment": "local",
+        "database_url": UNREACHABLE,
+        "enabled_tasks": "math.sum",
+    }
     return create_app(Settings(**(defaults | settings)))
 
 

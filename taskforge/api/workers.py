@@ -1,7 +1,7 @@
 """Read-only worker monitoring for the local development setup.
 
-Same restrictions as the job routes: local and test environments only, loopback
-callers only. Nothing here can change a worker or a job.
+Only registered in trusted local mode (authentication explicitly disabled).
+Global worker assignments are not safe to expose to project credentials.
 """
 
 from datetime import datetime
@@ -11,14 +11,8 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import Field as PydanticField
 
-from taskforge.api.jobs import (
-    Page,
-    PageQuery,
-    ResponseModel,
-    Sessions,
-    errors,
-    require_local_caller,
-)
+from taskforge.api.access import Sessions, require_local_caller
+from taskforge.api.jobs import Page, PageQuery, ResponseModel, errors
 from taskforge.jobs.workers import Health, ShutdownState, list_workers
 
 

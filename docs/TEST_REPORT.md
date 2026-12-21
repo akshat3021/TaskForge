@@ -1,5 +1,37 @@
 # Test report
 
+## Phase 3A.1 — owner Windows verification (2026-12-21)
+
+**Owner, Windows 10, Phase 3A.1 (2026-12-21):** Python 3.12.10, PostgreSQL integration against the disposable database. Ruff lint passed; initial format check identified one line wrapping correction in `taskforge/api/jobs.py` (no logic change). Targeted authentication unit: 18 passed (19.73 s); full unit: 274 passed (76.69 s); targeted PostgreSQL: 7 passed (44.93 s); full integration: 195 passed, 2 POSIX skips (260.86 s). Total 469 passes. Diff whitespace passed. Live CLI-created project/key authorized `math.sum` submission and detail retrieval (same job, QUEUED); CLI revocation returned Revoked and subsequent authenticated list returned 401. Manual missing-key and readiness response outputs were not supplied; missing-key denial is covered by unit tests. Final Ruff format check, commit/tag/push confirmation remain to be recorded. Remote CI and Docker are unverified.
+
+| Check | Observed result |
+|---|---|
+| Authentication unit | 18 passed, 19.73 s |
+| Full unit | 274 passed, 76.69 s |
+| Authentication integration | 7 passed, 44.93 s |
+| Full PostgreSQL integration | 195 passed, 2 skipped, 260.86 s |
+| Total | 469 passed, 2 POSIX skips |
+| Live submission and retrieval | Same queued job returned |
+| Revocation | Revoked; subsequent request 401 |
+
+The counts are functional test evidence, not throughput benchmarks. No job execution was asserted by this particular authentication smoke test. The original implementation sandbox record below is retained.
+
+## Phase 3A.1 — project authentication (2026-12-20)
+
+Baseline: owner checkpoint `8785a11`, tag `phase-2c2` (screenshot). Built from the matching saved checkpoint archive, not a private repository clone.
+
+| Check | Result |
+|---|---|
+| Python compilation | Passed |
+| Offline lock check | Passed (35 packages) |
+| Diff whitespace | Passed |
+| Locked sync | Blocked: required wheels unavailable offline |
+| Ruff / pytest / PostgreSQL | NOT RUN |
+| Windows / CI / Docker | NOT RUN |
+
+Added 18 isolated unit cases (all job routes, header parsing, default denial, OpenAPI and access-mode boundary) and 7 real-PostgreSQL cases (digest-only storage, expiry, revocation, tenant isolation, idempotency scope, CLI lifecycle, project override rejection and database failure). Expected totals, **not measured**: 274 unit tests, 197 integration collected (195 pass and two POSIX skips expected on Windows). The original local API regression tests opt into trusted mode; their assertions remain unchanged. Run both targeted modules and the complete suites. Verify a real credential issuance/request/revocation flow without displaying its secret. No public exposure yet.
+
+
 ## Phase 2C.2 checkpoint — owner Windows verification (2026-12-20)
 
 Owner-reported Windows 10 build 19045, Python 3.12.10, PostgreSQL 17.12. The following results are from the owner's machine, not independently reproduced in the implementation sandbox.

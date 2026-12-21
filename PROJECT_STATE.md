@@ -1,12 +1,12 @@
 # Project state
 
-**Status: PHASE_2_ACCEPTED** · Checkpoint review: 2026-12-20
+**Status: PHASE_3A1_VERIFIED_AWAITING_CHECKPOINT** · Checkpoint review: 2026-12-21
 
 ## Phase history
-Phases 0 to 2C.2 accepted for checkpoint; Phase 2 is complete. Phase 2A was verified on the owner's Windows laptop, committed as `dee6b40` and pushed.
+Phases 0 to 2C.2 accepted for checkpoint; Phase 2 is complete. Phase 3A.1 runtime verification passed; final formatting and checkpoint pending. Phase 2A was verified on the owner's Windows laptop, committed as `dee6b40` and pushed.
 
 ## Approved scope
-Phase 2B plus TF-009 to TF-012 and two Windows-specific test corrections; Phase 2B checkpoint `4b70162`, tag `phase-2b`, pushed and clean (owner screenshot). Phase 2C.1 implements expired-lease recovery and was pushed as `826285d` with tag `phase-2c1` (owner screenshot). Phase 2C.2 implements the execution watchdog and is accepted on the owner's Windows evidence; checkpoint commit and push pending. Implementation and review now take place in the supervising ChatGPT conversation.
+Phase 2B plus TF-009 to TF-012 and two Windows-specific test corrections; Phase 2B checkpoint `4b70162`, tag `phase-2b`, pushed and clean (owner screenshot). Phase 2C.1 implements expired-lease recovery and was pushed as `826285d` with tag `phase-2c1` (owner screenshot). Phase 2C.2 implements the execution watchdog and is accepted on the owner's Windows evidence; pushed as `8785a11` with tag `phase-2c2` and clean working tree (owner screenshot). Phase 3A is split into 3A.1 authentication and 3A.2 abuse controls, to keep acceptance gates focused. Implementation and review now take place in the supervising ChatGPT conversation. Handoff documentation commit `f6bbeb4` was pushed to main and clean (owner Git output). Owner resumed on 2026-12-21.
 
 ## Supervisor review of Phase 2B
 The supervisor accepted the architecture (idle-loop and control-thread heartbeats, at most two connections, independent heartbeat and renewal transactions, derived health, a read-only local worker API, OFFLINE as observation only) and required four corrections, now implemented: **TF-009** (a claim could start after shutdown was observed), **TF-010** (a failed `DRAINING` update was never retried), **TF-011** (the worker listing was not one consistent snapshot), **TF-012** (ownership bounds were not conservative enough around slow database calls). The supervisor verified the archive and patch but could not run the suites, the Linux runtime results below are the implementer's and the Windows results are the owner's.
@@ -20,7 +20,14 @@ Bounded recovery in the regular worker loop; transactional attempt closure, owne
 ## Phase 2C.2 implementation
 One short-lived watchdog thread per handler uses the pre-claim monotonic deadline. At the deadline it requests cancellation; an uncooperative handler causes process exit 124 after a configurable grace (default 2 s, greater than zero and at most 10 s). No blocking I/O in the watchdog. Disarming and hard exit are serialized, and the timer is joined before outcome finalization. Late handler outcomes are discarded and the database recovery path closes expired attempts. No new task type, dependency, database connection or migration.
 
+## Phase 3A.1 implementation
+
+Project API keys use a 128-bit random public identifier plus a 256-bit random secret, SHA-256 digest storage, constant-time digest comparison, 90-day default expiry and idempotent revocation. Trusted operator CLI creates projects, issues and revokes keys. All job routes derive project identity from an uncached Bearer authentication check. Unknown, invalid, expired and revoked credentials return the same 401. Project credentials cannot see the global worker endpoint. Existing local-only tests explicitly enable trusted local mode; default authentication is on. No schema or dependency change. Production routes remain disabled. Rate limits, quotas and operator authorization are pending.
+
 ## Verification
+**Owner, Windows 10, Phase 3A.1 (2026-12-21):** Python 3.12.10, PostgreSQL integration against the disposable database. Ruff lint passed; initial format check identified one line wrapping correction in `taskforge/api/jobs.py` (no logic change). Targeted authentication unit: 18 passed (19.73 s); full unit: 274 passed (76.69 s); targeted PostgreSQL: 7 passed (44.93 s); full integration: 195 passed, 2 POSIX skips (260.86 s). Total 469 passes. Diff whitespace passed. Live CLI-created project/key authorized `math.sum` submission and detail retrieval (same job, QUEUED); CLI revocation returned Revoked and subsequent authenticated list returned 401. Manual missing-key and readiness response outputs were not supplied; missing-key denial is covered by unit tests. Final Ruff format check, commit/tag/push confirmation remain to be recorded. Remote CI and Docker are unverified.
+
+**Implementer, Phase 3A.1:** Python compilation, offline lock check and patch whitespace passed; locked sync failed because the dependency cache lacks required wheels. Ruff, pytest and real PostgreSQL tests NOT RUN. Added 18 unit and 7 PostgreSQL integration cases; expected totals (not results): 274 unit and 197 collected integration cases (195 passing and two POSIX skips expected on Windows).
 **Owner, Windows 10 build 19045 (reported, not reproduced here), Phase 2A at `dee6b40`:** Python 3.12.10, PostgreSQL 17.12; lock check (35 packages), Ruff lint and format (65 files) passed; worker unit module 22 passed; full unit suite 212 passed (219.78 s); integration 129 passed, 1 skipped (POSIX SIGTERM test) in 93.01 s; 341 passing in total. Live runs: `math.sum` [10,20,30,40] gave 100 in one attempt (63 ms); a retryable job succeeded on attempt 3 across two workers (delays 1.998 s and 2.952 s); a permanent failure dead-lettered after one attempt; a 30 s `demo.sleep` completed in about 30.10 s with exit code 0; readiness returned 200. These are not benchmarks. The Ctrl+C keypress and the final persisted worker state were not observed; remote GitHub Actions, Docker, forced cancellation on Windows and a manual HTTP 200 idempotent replay remain unverified.
 
 **Supervisor's Windows test correction** (`taskforge-phase2a-windows-test-fix.patch`, tests only) replaced a socket-timing assumption in a startup backoff test with deterministic verification. Applied here once; the tree matched the corrected Phase 2A export first.
@@ -48,7 +55,7 @@ One short-lived watchdog thread per handler uses the pre-claim monotonic deadlin
 - Timeouts bound normal failures, not every network stall.
 - A worker that dies stays `ACTIVE`. The workers table has no retention, so it grows with each process start.
 - A forced shutdown consumes one attempt; a stalled control thread ends the worker with status 1 and leaves its row `ACTIVE`.
-- No authentication; job and worker routes and workers are local-only.
+- Authentication implemented and verified on owner Windows. Jobs and workers are still local-only; global worker monitoring is restricted to explicitly unauthenticated trusted local mode. No abuse controls or operator authentication yet. Revocation does not cancel previously admitted requests or jobs. All database operators and workers remain trusted.
 
 ## Behaviour clarified by the corrections
 - No claim is started once shutdown has been observed (loop and `--once`); a claim already in flight is run and recorded, because a signal cannot be atomic with a transaction.
@@ -63,7 +70,7 @@ Heartbeats come from the idle loop and the per-attempt control thread (not one p
 `taskforge/worker/runner.py`, `taskforge/jobs/workers.py`, `taskforge/api/workers.py`, `taskforge/jobs/execution.py`, `tests/integration/test_worker_health.py`, `tests/unit/test_supervision.py`, `ARCHITECTURE.md`
 
 ## Next proposed task
-After committing and pushing the accepted Phase 2C.2 checkpoint, begin Phase 3A authentication and abuse protection. Continue investigating recurring lease-confirmation delays without weakening fencing.
+Finish Phase 3A.1 formatting and checkpoint, then verify the Git result. Next: Phase 3A.2 transactional submission limits, request-rate protection and scheduling review. Continue investigating recurring lease-confirmation delays without weakening fencing.
 
 ## Blockers
-No Phase 2 acceptance blocker remains. Checkpoint commit/push pending; public exposure remains blocked on authentication, abuse protection and release verification.
+Phase 3A.1 runtime verification passed; final formatting check and owner checkpoint pending. Public exposure remains blocked on abuse protection, operator authorization and release verification.

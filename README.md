@@ -2,15 +2,15 @@
 
 A background job processing engine on PostgreSQL, built to study concurrency control, crash recovery and reliable delivery.
 
-**Status: Phase 2 complete (worker execution, supervision and recovery), verified on owner Windows. Phase 3A is next.** See [PROJECT_STATE.md](PROJECT_STATE.md).
+**Status: Phase 3A.1 authentication verified on owner Windows; checkpoint pending. Phase 2 is verified.** See [PROJECT_STATE.md](PROJECT_STATE.md).
 
 | Implemented | Planned (not built) |
 |---|---|
-| Job submission, idempotency, queries | API key authentication |
+| Job submission, idempotency, queries; project API keys | Queue quotas and rate limits |
 | Workers: claim, run, lease renewal, retries, dead-letter | Deployment restart policy |
 | Worker heartbeats and `GET /api/v1/workers` health | Metrics |
 | Expired-lease recovery; handler watchdog | Monitoring dashboard |
-| Validated configuration, JSON logging | API keys, quotas, rate limits |
+| Validated configuration, JSON logging | Operator authorization for global monitoring |
 | Unit and PostgreSQL integration tests, CI definition | Monitoring dashboard and benchmarks |
 
 ## Setup
@@ -25,7 +25,7 @@ uv run --locked uvicorn --factory taskforge.main:create_app --host 127.0.0.1 --p
 
 `http://127.0.0.1:8000/health/live` returns `{"status":"ok"}`. This means only that the API process is serving requests; it says nothing about PostgreSQL or workers. API docs are at `/docs` when `TASKFORGE_ENVIRONMENT` is `local` or `test`. The default is `production`, which hides them.
 
-There is no authentication yet, so job routes exist only in `local` and `test` environments. Keep the server bound to `127.0.0.1`.
+Job routes require a project bearer key by default. They remain restricted to loopback clients in `local` and `test`; production routes are still disabled pending abuse controls. Keep the server bound to `127.0.0.1`, with no reverse proxy. Global monitoring is available only in explicit trusted-local mode.
 
 ## Checks
 
@@ -95,24 +95,49 @@ TASKFORGE_ENVIRONMENT=local
 TASKFORGE_ENABLED_TASKS=text.sha256,text.word_count,math.sum,demo.sleep,demo.fail_until_attempt,demo.permanent_failure
 ```
 
-With the database migrated, the development project created and the API running:
+With the database migrated and the API running, use the existing development project (create it with `taskforge.db.dev_project` if absent). Or create a separate project with the trusted operator CLI:
+
+```powershell
+uv run --locked python -m taskforge.admin create-project --name "integration-demo"
+```
+
+The command prints a project UUID. Issue a key for the chosen project, using its UUID (below is the fixed development project). Capture the secret directly rather than displaying it:
+
+```powershell
+$key = uv run --locked python -m taskforge.admin issue-key --project-id 00000000-0000-4000-8000-000000000001
+$headers = @{ Authorization = "Bearer $key" }
+```
+
+Keys expire after 90 days by default (`--days` accepts 1–365); the raw key is returned only on issuance. Do not paste it into chat, logs, screenshots, Git, or command-line arguments. The database stores only its SHA-256 digest. The prefix contains a non-secret key ID. Rotate by issuing a replacement and then revoking the old ID.
+
+Revocation affects subsequent authentication checks, not requests already admitted or already submitted jobs. The CLI is for trusted database operators only; there is no remote key management endpoint.
 
 ```powershell
 # Windows PowerShell
 $body = '{"task_type":"text.sha256","payload":{"text":"Hello TaskForge"},"priority":5}'
-$job = Invoke-RestMethod -Method Post http://127.0.0.1:8000/api/v1/jobs -ContentType "application/json" -Headers @{ "Idempotency-Key" = "demo-1" } -Body $body
-Invoke-RestMethod http://127.0.0.1:8000/api/v1/jobs/$($job.id)
-Invoke-RestMethod http://127.0.0.1:8000/api/v1/jobs/$($job.id)/events
+$job = Invoke-RestMethod -Method Post http://127.0.0.1:8000/api/v1/jobs -ContentType "application/json" -Headers @{ "Idempotency-Key" = "demo-1"; Authorization = "Bearer $key" } -Body $body
+Invoke-RestMethod http://127.0.0.1:8000/api/v1/jobs/$($job.id) -Headers $headers
+Invoke-RestMethod http://127.0.0.1:8000/api/v1/jobs/$($job.id)/events -Headers $headers
 ```
 
 ```sh
-# Linux
-curl -i -H 'Content-Type: application/json' -H 'Idempotency-Key: demo-1' \
+# Linux (avoid passing the token in curl's process arguments)
+KEY=$(uv run --locked python -m taskforge.admin issue-key --project-id 00000000-0000-4000-8000-000000000001)
+printf 'Authorization: Bearer %s\n' "$KEY" | curl -i -H @- -H 'Content-Type: application/json' -H 'Idempotency-Key: demo-1' \
   -d '{"task_type":"text.sha256","payload":{"text":"Hello TaskForge"}}' \
   http://127.0.0.1:8000/api/v1/jobs
 ```
 
-Windows PowerShell 5.1 does not send non-ASCII text as UTF-8 by default; use `/docs` for such payloads. Full contract: [ARCHITECTURE.md](ARCHITECTURE.md#job-api-contract).
+After completing the examples, revoke the key if it is no longer needed:
+
+```powershell
+uv run --locked python -m taskforge.admin revoke-key --key-id ($key.Substring(3,32))
+Remove-Variable key,headers
+```
+
+A trusted database operator can list key IDs, project IDs, expiration and revocation timestamps from `api_keys` without selecting the digest or raw secrets.
+
+Windows PowerShell 5.1 does not send non-ASCII text as UTF-8 by default; use `/docs` for such payloads (Authorize with the bearer key). Full contract: [ARCHITECTURE.md](ARCHITECTURE.md#job-api-contract).
 
 ## Run workers
 
@@ -133,11 +158,11 @@ Stop with Ctrl+C (Windows) or Ctrl+C / `kill -TERM` (Linux). The first signal le
 
 ### Verify Ctrl+C on Windows (partial evidence)
 
-With the API running (`TASKFORGE_ENABLED_TASKS` including `demo.sleep`) and PowerShell windows A (worker) and B (commands):
+With the API running (`TASKFORGE_ENABLED_TASKS` including `demo.sleep`) and PowerShell windows A (worker) and B (commands), prepare `$headers` containing the development bearer key in B as above:
 
 1. A: `.venv\Scripts\python.exe -m taskforge.worker --name ctrlc-test`
-2. B: `$job = Invoke-RestMethod -Method Post http://127.0.0.1:8000/api/v1/jobs -ContentType "application/json" -Body '{"task_type":"demo.sleep","payload":{"seconds":20}}'`
-3. When A logs `attempt started`, press **Ctrl+C once** in A. Expect: the process keeps running, logs `attempt finished` after about 20 s, then exits and returns to the prompt. In A, `echo $LASTEXITCODE` should print 0. In B, `Invoke-RestMethod http://127.0.0.1:8000/api/v1/jobs/$($job.id)` shows `SUCCEEDED`.
+2. B: `$job = Invoke-RestMethod -Method Post http://127.0.0.1:8000/api/v1/jobs -ContentType "application/json" -Headers $headers -Body '{"task_type":"demo.sleep","payload":{"seconds":20}}'`
+3. When A logs `attempt started`, press **Ctrl+C once** in A. Expect: the process keeps running, logs `attempt finished` after about 20 s, then exits and returns to the prompt. In A, `echo $LASTEXITCODE` should print 0. In B, `Invoke-RestMethod http://127.0.0.1:8000/api/v1/jobs/$($job.id) -Headers $headers` shows `SUCCEEDED`.
 4. Check the worker row: `psql -U taskforge -d taskforge -c "select name, shutdown_state from workers order by registered_at desc limit 1"` shows `STOPPED`.
 5. Repeat with `"seconds":30` and press Ctrl+C **twice** a few seconds apart. Expect the job to become `RETRY_WAIT` with `last_error` "Cancelled by worker shutdown", and the worker to exit.
 
@@ -145,7 +170,7 @@ Report any deviation (for example `uv run` exiting before the worker has finishe
 
 ### Monitor workers
 
-`GET /api/v1/workers` (local only) lists workers with their lifecycle (`shutdown_state`) and a derived `health`: `ONLINE`, `OFFLINE` (heartbeat at least 15 s old) or `STOPPED` (cleanly stopped). Filter with `?health=OFFLINE` or `?shutdown_state=DRAINING`.
+`GET /api/v1/workers` is available only when `TASKFORGE_API_AUTH_REQUIRED=false` is explicitly configured and the API is restarted in trusted local mode. This mode bypasses authentication for the fixed development project and rejects supplied credentials; it must never be proxied or used for untrusted clients. The endpoint is absent in authenticated project mode because worker assignments are global. In trusted local mode it lists workers with their lifecycle (`shutdown_state`) and a derived `health`: `ONLINE`, `OFFLINE` (heartbeat at least 15 s old) or `STOPPED` (cleanly stopped). Filter with `?health=OFFLINE` or `?shutdown_state=DRAINING`.
 
 ```powershell
 Invoke-RestMethod "http://127.0.0.1:8000/api/v1/workers?health=OFFLINE"
@@ -156,6 +181,9 @@ OFFLINE only means the heartbeat is old. The worker may still hold an unexpired 
 A job whose task type is not in a worker's `TASKFORGE_ENABLED_TASKS` stays queued. An abandoned attempt stays `RUNNING` until its lease expires and a regular worker executes a recovery pass. It is then retried with backoff or dead-lettered if the attempt budget is exhausted. Recovery runs at startup and between attempts every 5 s by default (up to 10 candidates per pass). It never revives a worker or guarantees exactly-once side effects. All-busy or stopped workers delay recovery; `--once` does not perform maintenance. At the server-defined execution deadline a separate watchdog requests cancellation. If the handler ignores it for `TASKFORGE_WORKER_WATCHDOG_GRACE_SECONDS` (default 2 s, range greater than 0 through 10 s), the worker exits immediately with code 124; its row is not marked STOPPED. Recovery is handled by a regular worker, not the watchdog. A cooperative late return is discarded. Local operators restart crashed workers manually; an automatic restart policy belongs to deployment. The watchdog cannot run while the whole process is frozen and does not supervise claim/finalization network calls. It neither guarantees exactly-once execution nor makes arbitrary handlers safe.
 
 ## Documentation
+
+- [HANDOFF.md](HANDOFF.md): continuity and checkpoint instructions
+- [PROJECT_STATE.md](PROJECT_STATE.md): verification state
 
 - [ARCHITECTURE.md](ARCHITECTURE.md): design, contracts, guarantees
 - [docs/adr/](docs/adr/): decision records

@@ -183,7 +183,7 @@ def submit_job(
                 raise RequestRejected(
                     503,
                     "project_not_configured",
-                    "The development project does not exist; see README.md",
+                    "The project does not exist; see README.md",
                 ) from None
             raise
 

@@ -73,3 +73,10 @@ No releases yet.
 - Disarm and join watchdog before finalization; reject late handler outcomes and leave durable crash recovery to the existing database transaction.
 - Test-only hung handler injection in isolated child processes, including recovery to retry and dead-letter.
 - Fixed watchdog subprocess test imports while preserving temporary-directory isolation. Windows verification: 256 unit passes, 188 PostgreSQL integration passes and 2 POSIX skips.
+
+### Added (Phase 3A.1, runtime verified on owner Windows)
+- Default project-scoped Bearer authentication using the existing API key schema, with digest-only storage, expiry and revocation.
+- Trusted operator CLI for project creation, key issuance and revocation; no remote administration endpoints.
+- Authenticated mode omits global worker monitoring; explicit trusted local mode preserves the single-project development workflow.
+- Authentication and tenant isolation regression tests. Production API routes remain disabled; no dependency or migration changes.
+- Owner Windows verification: 274 unit and 195 PostgreSQL integration passes (2 platform skips); real HTTP submission/retrieval and revocation verified. Final format check and Git checkpoint pending.

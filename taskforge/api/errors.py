@@ -32,7 +32,8 @@ def error_response(
 
 
 def _rejected(request: Request, error: RequestRejected) -> JSONResponse:
-    return error_response(error.status_code, error.code, error.message, error.fields)
+    headers = {"WWW-Authenticate": "Bearer"} if error.status_code == 401 else None
+    return error_response(error.status_code, error.code, error.message, error.fields, headers)
 
 
 def _invalid_parameters(request: Request, error: RequestValidationError) -> JSONResponse:

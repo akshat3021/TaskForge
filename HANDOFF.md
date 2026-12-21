@@ -1,10 +1,10 @@
 # TaskForge — Project handoff
 
 **Owner:** Akshat Aswal
-**Last confirmed update:** 2026-12-20
-**Work status:** PAUSED_BY_OWNER — documentation and continuity only.
+**Last confirmed update:** 2026-12-21
+**Work status:** ACTIVE — owner resumed development; Phase 3A.1 verification complete, final checkpoint pending.
 **Last accepted source checkpoint:** `8785a11`, tag `phase-2c2`, branch `main`.
-**Latest implementation candidate:** Phase 3A.1 (authentication), not accepted or confirmed applied locally. No Phase 3A.2 work has begun.
+**Latest verified implementation:** Phase 3A.1 (authentication), owner Windows runtime evidence complete, final format and Git checkpoint pending. No Phase 3A.2 work has begun.
 
 ## 1. Start here in a new chat or agent session
 
@@ -23,10 +23,8 @@ git diff --cached --stat
 
 Report the checked-out commit, whether pending changes exist, the last accepted
 phase and the latest candidate, the unresolved risks, and the next verification
-gate. Do not assume chat history or an archive is current. The owner's current
-pause applies even if older documentation proposes starting another phase.
-Wait for explicit owner permission to resume implementation or runtime
-verification. No rebuilding accepted phases unnecessarily.
+gate. Do not assume chat history or an archive is current. The owner resumed on 2026-12-21. Honor future pauses and wait for
+explicit owner approval of each subsequent phase. No rebuilding accepted phases unnecessarily.
 
 ## 2. Project purpose and engineering constraints
 
@@ -64,7 +62,7 @@ adoption, exactly-once execution, or measured throughput.
 | 2B | Heartbeats, derived worker health, monitoring, supervision | 4b70162 (phase-2b) |
 | 2C.1 | Transactional expired-lease recovery | 826285d (phase-2c1) |
 | 2C.2 | Watchdog and hung-handler process termination | 8785a11 (phase-2c2) |
-| 3A.1 | Project API keys and tenant isolation | Candidate only, not accepted |
+| 3A.1 | Project API keys and tenant isolation | Runtime verified; checkpoint pending |
 | 3A.2 | Resource quotas and rate limiting, scheduling review | Not started |
 | 3B | Metrics, operator monitoring and developer dashboard | Not started |
 | 4 | Security review, fault simulation, reproducible benchmarking | Not started |
@@ -85,27 +83,27 @@ cases passed; hard-exit recovery exercised real worker subprocesses. Phase 2C.1
 also had a separately observed manual forced-crash recovery. These are functional
 results, not benchmarks. Remote CI and Docker execution have not been verified.
 
-**Phase 3A.1 candidate:** delivered as `taskforge-phase3a1.patch` against the
-Phase 2C.2 source snapshot, with `TaskForge-Phase3A1.zip` as a backup.
-Original candidate SHA-256: patch `917dc9780061cc5cd8816ef46c9ffe7f6016c3e8176f554a7efa986b99ebe0`;
-backup ZIP `597d5eab57ee9363a191bef242baef1072236a439e2a9f7b673551e1ac929305`.
-The owner has not yet confirmed applying or executing it. It adds Bearer API
-keys (256-bit random secret and separate public ID), SHA-256 digest storage,
-project-scoped job routes, expiry and revocation, and a trusted CLI. Authentication
-defaults on; explicit unauthenticated trusted-local mode retains fixed-project
-development behavior. Global worker monitoring is absent in authenticated mode.
-Production job/worker routes remain disabled. No migration or dependency change.
-Python compilation, offline lock check, patch application and archive
-equivalence passed in the sandbox. Runtime dependencies were unavailable, so
-Ruff, Pytest and PostgreSQL tests were not run there. Expected Windows counts:
-274 unit passes and 195 integration passes plus 2 skips (469 expected passes,
-not measured). No further phase can be accepted on these predicted numbers.
+**Phase 3A.1 (verified implementation, checkpoint pending):** applied to the
+owner's clean `f6bbeb4` (handoff documentation commit). It adds Bearer API keys
+(256-bit random secret and separate public ID), digest-only storage, project-scoped
+job routes, expiry, revocation and trusted operator CLI. Default authentication
+is on; explicit trusted-local mode preserves the development project. Global
+worker monitoring is absent in authenticated mode. Production remains closed.
+No migration or dependency change.
 
-Candidate files not present in the accepted tree include
-`taskforge/admin.py`, `taskforge/core/api_keys.py`, `taskforge/api/access.py`,
-`tests/unit/test_api_keys.py` and `tests/integration/test_api_keys.py`.
-Check for these and inspect the diff before applying the candidate; do not
-apply a patch twice. If necessary ask the owner for the candidate archive.
+Owner Windows evidence on 2026-12-21: 18 targeted unit passes (19.73 s),
+274 full unit passes (76.69 s), 7 targeted PostgreSQL passes (44.93 s),
+195 full PostgreSQL passes and 2 POSIX skips (260.86 s), 469 total passes.
+Live authorized submission and retrieval returned the same QUEUED job, then
+CLI revocation returned Revoked and the subsequent request returned 401.
+Ruff lint and diff whitespace passed; initial formatting check required a single
+line-wrap correction, final format output not yet supplied. No manual readiness
+or missing-credential response output supplied; tests cover missing credentials.
+No claim of production readiness, remote CI or Docker verification is made.
+
+The next gate is final Ruff formatting and the Phase 3A.1 commit and tag.
+Record actual commit/tag from Git output (do not invent a hash). Then begin
+Phase 3A.2 only with owner permission.
 
 ## 4. Architecture and code map
 
@@ -129,11 +127,11 @@ Client -> FastAPI -> PostgreSQL (durable job, attempt and event state)
 | Task registry and context | taskforge/jobs/registry.py, context.py |
 | Worker CLI, loop, watchdog | taskforge/worker/cli.py, runner.py, watchdog.py |
 | Configuration and JSON logging | taskforge/core/config.py, logging.py |
-| Auth candidate only | taskforge/core/api_keys.py, taskforge/api/access.py, taskforge/admin.py |
+| Authentication (3A.1) | taskforge/core/api_keys.py, taskforge/api/access.py, taskforge/admin.py |
 | Migrations and verification | migrations/versions/, tests/unit/, tests/integration/ |
 
 Durable tables: projects, jobs, job_attempts, job_events, workers, api_keys.
-Alembic head / expected schema revision: `0001` on accepted and candidate trees.
+Alembic head / expected schema revision: `0001`.
 
 Job lifecycle: QUEUED -> RUNNING -> SUCCEEDED / RETRY_WAIT / DEAD_LETTER.
 RETRY_WAIT returns to RUNNING only when due; delayed jobs use available_at.
@@ -184,12 +182,10 @@ git diff --check
 For local API/worker usage see README.md. Bind to 127.0.0.1 only; no reverse
 proxy or public exposure. PostgreSQL can run natively; Docker is optional.
 
-Once resumed, the immediate gate is to reconcile whether Phase 3A.1 is applied,
-then run the targeted unit and integration authentication modules and the full
-suites, verify real credential issuance, authorized reads/submission and
-revocation without exposing the secret, review findings, record actual evidence,
-and ask the owner to accept. Do not start 3A.2 until 3A.1 is accepted and the
-owner authorizes continuation.
+The Phase 3A.1 targeted and full suites, live issuance, submission, retrieval
+and revocation have passed. Confirm final formatting and Git checkpoint before
+starting 3A.2. Continue with transactional submission limits, request-rate
+protection and scheduling review only after owner authorization.
 
 ## 6. Open engineering risks / future scope
 

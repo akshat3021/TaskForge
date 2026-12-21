@@ -83,6 +83,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # Objects stay readable after commit so responses are built from committed rows.
     app.state.sessions = sessionmaker(engine, expire_on_commit=False) if engine else None
     app.state.enabled_tasks = settings.enabled_tasks
+    app.state.api_auth_required = settings.api_auth_required
     app.state.worker_offline_after = settings.worker_offline_threshold_seconds
     register_error_handlers(app)
     app.add_api_route("/health/live", live, methods=["GET"], tags=["health"])
@@ -93,9 +94,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         tags=["health"],
         responses={503: {"model": Readiness}},
     )
-    # Fail closed: without authentication the job API does not exist in production.
+    # Production remains closed until abuse controls and operator authorization are ready.
     if settings.environment in ("local", "test"):
         app.include_router(jobs.router)
-        app.include_router(workers.router)
+        if not settings.api_auth_required:
+            logger.warning("trusted local mode: API authentication disabled")
+            app.include_router(workers.router)
     logger.info("application created", extra={"environment": settings.environment})
     return app

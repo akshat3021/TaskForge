@@ -1,6 +1,6 @@
 # TaskForge architecture
 
-This describes the **design**. Implemented so far: health endpoints, configuration, logging, the schema and migration, job submission and queries, worker execution, heartbeat supervision, and expired-lease recovery (2C.1, verified on owner Windows) and handler watchdog (2C.2, verified on owner Windows). **Not implemented:** authentication.
+This describes the **design**. Implemented so far: health endpoints, configuration, logging, the schema and migration, job submission and queries, worker execution, heartbeat supervision, and expired-lease recovery (2C.1, verified on owner Windows) and handler watchdog (2C.2, verified on owner Windows). Phase 3A.1 project authentication is implemented and verified on owner Windows; abuse controls remain pending. **Not implemented:** abuse controls and authenticated global operator monitoring.
 
 Acceptance and implementation are separate. The decisions in [docs/adr/](docs/adr/) are **Accepted**. Values and items marked *proposed* still await approval.
 
@@ -28,12 +28,12 @@ Current layout: `taskforge/main.py`, `taskforge/core/`, `tests/unit/`. Intended 
 | `POST /api/v1/jobs` | Implemented |
 | `GET /api/v1/jobs`, `GET /api/v1/jobs/{id}` | Implemented |
 | `GET /api/v1/jobs/{id}/attempts`, `GET /api/v1/jobs/{id}/events` | Implemented (attempts stay empty until 2A) |
-| `GET /api/v1/workers` | Implemented (2B): heartbeat-derived health, read-only |
+| `GET /api/v1/workers` | Implemented (2B): heartbeat-derived health, read-only; trusted local mode only |
 | `GET /api/v1/metrics` | Planned (3B) |
 
 ## Job API contract
 
-**Access.** No authentication yet. Job routes exist only when the environment is `local` or `test`, require a loopback client address and a `Host` of `127.0.0.1`, `localhost` or `[::1]`, and act on the fixed development project. Do not put a proxy in front: it would look like a local caller.
+**Access.** Job routes exist only when the environment is `local` or `test`, require a loopback client address and a single local `Host`, and require `Authorization: Bearer <key>` by default. The authentication dependency derives the project from the key; no caller-provided project ID is trusted. Do not put a proxy in front. Explicit `TASKFORGE_API_AUTH_REQUIRED=false` is for trusted loopback development only and uses the fixed development project, rejecting any supplied authorization header. Global worker monitoring is absent in authenticated mode. Production routes remain disabled.
 
 **Submit.** `POST /api/v1/jobs`, `Content-Type: application/json` (this also blocks cross-site browser posts).
 
@@ -68,7 +68,8 @@ A new job returns **202** (`QUEUED`, zero attempts) with `Location`; a replay re
 | Status | Codes |
 |---|---|
 | 400 | `invalid_json` |
-| 403 | `local_access_only` |
+| 401 | `invalid_api_key` (same response for missing, wrong, revoked and expired keys) |
+| 403 | `local_access_only`, `auth_disabled` |
 | 404 | `job_not_found` (also for another project's job), `not_found` |
 | 409 | `idempotency_conflict` |
 | 413 | `body_too_large`, `payload_too_large` |
@@ -346,16 +347,16 @@ On graceful shutdown a worker stops claiming and tries to finish its current job
 
 ## Security model
 
-- API keys: at least 256 random bits, shown once, stored as a digest (SHA-256 is adequate for random keys, not for passwords), compared in constant time, sent in a header only.
-- Every query is scoped to the key's project and parameterized.
-- Typed, bounded input: 64 KiB payload and 4 KiB event metadata are enforced. A 64 KiB result limit (2A), queue quotas and rate limits (3A) are not yet.
+- API keys: 128-bit random public key ID and 256-bit random secret, returned once after commit, stored as a SHA-256 digest of the full credential. Digest comparison uses `hmac.compare_digest`; missing/inactive keys use a dummy digest. This does not imply constant-time database lookups. Sent only in the Bearer header. No key cache; each accepted request performs a fresh lookup using PostgreSQL statement time for expiry, so revocation applies to subsequent authentication checks, not already admitted requests.
+- Job submission, list, detail, attempts and events are scoped to the key's project and parameterized. The worker pool remains shared and trusted; global worker monitoring is not a project endpoint.
+- Typed, bounded input: 64 KiB payload and 4 KiB event metadata are enforced. A 64 KiB result limit is enforced in 2A; queue quotas and rate limits remain pending (3A.2).
 - Secrets redacted from logs and stored errors. Restricted CORS. HTTPS in public deployment. Database on a private network.
 - No privileged key in frontend code; no secrets in Git.
 - Handlers come from an explicit allowlist: no remote code, user-controlled commands, unrestricted URLs or arbitrary file access.
 - A future public demo defaults to read-only sanitized monitoring (no payloads, results or errors); submission is authenticated and resource-limited.
 - Task types are all demonstration handlers, bounded and individually enabled: `text.sha256`, `text.word_count`, `math.sum`, `demo.sleep`, `demo.fail_until_attempt`, `demo.permanent_failure`.
 
-Until Phase 3A there is no authentication. Phases 1A to 2C use one fixed local development project, bind to `127.0.0.1` and must not be publicly exposed.
+Phase 3A.1 adds the trusted database operator CLI for project creation, key issuance and revocation. It returns no raw token before a successful commit. There is no remote administration API. Phase 3A.2 must enforce resource limits before production routes can be enabled. Loopback-only development is still mandatory.
 
 ## Resource efficiency
 

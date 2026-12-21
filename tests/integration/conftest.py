@@ -46,7 +46,9 @@ def test_settings() -> Settings:
     application = Settings(_env_file=ROOT / ".env").database_url
     if application and _target(application.get_secret_value()) == _target(TEST_URL):
         pytest.fail("The test database must not be the application database")
-    return Settings(_env_file=None, database_url=TEST_URL, environment="test")
+    return Settings(
+        _env_file=None, database_url=TEST_URL, environment="test", api_auth_required=False
+    )
 
 
 @pytest.fixture(scope="session")
