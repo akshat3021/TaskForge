@@ -1,9 +1,9 @@
 # Project state
 
-**Status: PHASE_3B_VERIFIED_AWAITING_CHECKPOINT** · Checkpoint review: 2026-12-21
+**Status: PHASE_4A_ACCEPTED_AWAITING_CHECKPOINT** · Checkpoint review: 2026-12-21
 
 ## Phase history
-Phases 0 to 2C.2 accepted for checkpoint; Phase 2 is complete. Phase 3A.1 runtime verification and Git checkpoint complete (ef71569, phase-3a1); 3A.2 accepted and pushed as a5f4a1c (phase-3a2); Phase 3B monitoring backend accepted on owner Windows and pushed at b80ad55 (phase-3b-monitoring); dashboard accepted on owner Windows, Git checkpoint pending. Phase 2A was verified on the owner's Windows laptop, committed as `dee6b40` and pushed.
+Phases 0 to 2C.2 accepted for checkpoint; Phase 2 is complete. Phase 3A.1 runtime verification and Git checkpoint complete (ef71569, phase-3a1); 3A.2 accepted and pushed as a5f4a1c (phase-3a2); Phase 3B monitoring backend accepted on owner Windows and pushed at b80ad55 (phase-3b-monitoring); dashboard accepted and pushed at 383d958 (phase-3b); final documentation a46bc30 pushed. Phase 2A was verified on the owner's Windows laptop, committed as `dee6b40` and pushed.
 
 ## Approved scope
 Phase 2B plus TF-009 to TF-012 and two Windows-specific test corrections; Phase 2B checkpoint `4b70162`, tag `phase-2b`, pushed and clean (owner screenshot). Phase 2C.1 implements expired-lease recovery and was pushed as `826285d` with tag `phase-2c1` (owner screenshot). Phase 2C.2 implements the execution watchdog and is accepted on the owner's Windows evidence; pushed as `8785a11` with tag `phase-2c2` and clean working tree (owner screenshot). Phase 3A is split into 3A.1 authentication and 3A.2 abuse controls, to keep acceptance gates focused. Implementation and review now take place in the supervising ChatGPT conversation. Handoff documentation commit `f6bbeb4` was pushed to main and clean (owner Git output). Owner resumed on 2026-12-21.
@@ -127,14 +127,30 @@ online, five offline and six stopped workers. Cumulative latest recorded
 automated suites: 302 unit + 211 integration + 11 frontend = 524 passes,
 two skips. See docs/TEST_REPORT.md for limits; not a benchmark.
 
+## Phase 4A security hardening accepted — 2026-12-21
+
+Based on owner-confirmed Phase 3B tag `phase-3b` at `383d958` and final
+documentation commit `a46bc30`. See [security review](docs/SECURITY_REVIEW.md).
+Added bounded local pre-authentication admission, concurrency, query length,
+body deadline and framing checks, browser-origin checks and credential log
+redaction. No migration, Python dependency, worker or frontend change.
+Production job/monitoring routes remain closed. Sandbox: 327 unit passes
+(25 new), Ruff checks passed, uv audit reported no known issues in 34
+packages. Owner Windows: 327 unit and 211 PostgreSQL integration passes,
+2 platform skips; lock/sync/lint/format/diff passed. Dashboard compatibility
+verified using live records and a new worker; owner confirmed remaining
+polling/authentication checks passed. See docs/TEST_REPORT.md.
+
 ## Next verification gate
-Commit the accepted Phase 3B dashboard and documentation checkpoint; push
-main and annotated tag phase-3b. Record owner-confirmed Git hash in the next
-phase handoff. Phase 4 (security review, fault simulation, benchmarking) is
-not started; wait for checkpoint confirmation before implementing it.
+
+Phase 4A is accepted on owner evidence. Apply the documentation checkpoint
+patch, commit from repository root, push main and annotated tag phase-4a.
+Record actual owner-confirmed commit in the next phase; do not invent it. Phase 4B fault simulation and 4C benchmarking
+remain pending. No deployment or release authorized.
 
 ## Blockers
-Public exposure remains blocked on unauthenticated abuse protection,
-production operator lifecycle, retention, and deployment verification. Remote
-CI, Docker, responsive browser verification and optional interactions remain
-unverified; see the test report.
+
+Public exposure remains blocked on production operator lifecycle, shared
+admission and edge protection, retention, deployment verification and a
+safe public demo. Remote CI and Docker remain unverified. The earlier
+intermittent Windows lease-renewal failure remains a risk.

@@ -132,3 +132,17 @@ def test_non_finite_floats_become_null_at_any_depth() -> None:
 
     context = json.loads(stream.getvalue(), parse_constant=reject)["context"]
     assert context == {"ratio": None, "nested": {"values": [None, None, None], "ok": 1.5}}
+
+
+@pytest.mark.parametrize("token", ["tf_" + "a" * 32 + "." + "b" * 64, "tfo_" + "c" * 64])
+def test_scrubs_taskforge_tokens_from_messages_context_and_tracebacks(token: str) -> None:
+    stream = capture()
+    try:
+        raise RuntimeError(f"unexpected credential {token}")
+    except RuntimeError:
+        logger.exception("unexpected %s", token, extra={"value": {token: token}})
+    assert token not in stream.getvalue()
+    entry = json.loads(stream.getvalue())
+    assert entry["message"] == f"unexpected {REDACTED}"
+    assert entry["context"]["value"] == {REDACTED: REDACTED}
+    assert REDACTED in entry["exception"]

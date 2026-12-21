@@ -103,3 +103,14 @@ No releases yet.
 - Memory-only operator session, bounded polling, stale/error states, typed API client and locked npm dependencies.
 - Frontend tests and build passed in sandbox and on owner Windows. Live login, overview, job/attempt inspection, dead-letter filtering, worker health, invalid-token rejection, sign-out and API outage/recovery verified.
 - Latest accepted backend evidence: 302 unit, 211 PostgreSQL integration passes (2 skips); owner frontend evidence: 11 passes, typecheck/build, audit zero reported vulnerabilities and clean diff/staging preview. Dashboard Git checkpoint pending.
+
+
+### Phase 4A
+- Added bounded local pre-authentication request admission and concurrency.
+- Added query and upload deadlines/metadata checks, browser-origin checks and
+  no-store/nosniff API response headers.
+- Extended JSON log scrubbing to complete TaskForge project/operator tokens.
+- Added 25 unit regressions; owner Windows 327 unit and 211 integration passes
+  (2 skips), lock/sync/lint/format/diff and dashboard compatibility verified.
+  Git checkpoint pending.
+- No dependency or schema changes; production job routes remain disabled.

@@ -46,7 +46,7 @@ router = APIRouter(
     prefix="/api/v1/workers",
     tags=["workers"],
     dependencies=[Depends(require_local_caller)],
-    responses=errors(403, 503),
+    responses=errors(403, 414, 429, 503),
 )
 
 

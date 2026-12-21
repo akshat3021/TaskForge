@@ -1,6 +1,6 @@
 # Roadmap
 
-Current: Phases 0 to 2C.2 accepted; Phase 2 checkpoint pushed as `8785a11` (tag `phase-2c2`). Phase 3A.1 accepted and pushed as `ef71569` (tag `phase-3a1`). 3A.2 accepted and pushed as a5f4a1c (phase-3a2). Phase 3B monitoring backend accepted and pushed at b80ad55 (phase-3b-monitoring); dashboard accepted locally on owner Windows; full Phase 3B checkpoint pending. Phase 4 not started. See PROJECT_STATE.md for the remaining runtime limitations.
+Current: Phases 0–3B accepted and pushed (dashboard `383d958`, tag `phase-3b`; final documentation `a46bc30`). Phase 4A local security hardening accepted; Git checkpoint pending. Phase 4B fault simulation and 4C reproducible benchmarking are pending. See PROJECT_STATE.md.
 
 Each phase needs the previous one accepted by the supervisor. Acceptance always includes passing checks, updated documentation and honest reporting. Do not renumber without approval.
 
@@ -14,7 +14,7 @@ Each phase needs the previous one accepted by the supervisor. Acceptance always 
 | 2C | 2C.1 expired-lease recovery; 2C.2 watchdog and hung-handler termination | Killed and hung workers recover; concurrent recovery safe |
 | 3A | 3A.1 project authentication; 3A.2 abuse protection and remaining scheduling review | Cross-project access denied; limits and revocation tested; public API remains closed until release gates |
 | 3B | Metrics and monitoring dashboard | No privileged key in bundle; read-only; owner browser verification, build and tests |
-| 4 | Security review, failure simulation, benchmarking | Findings resolved; reproducible results with hardware and versions |
+| 4 | 4A security review; 4B fault simulation; 4C benchmarking | Findings resolved or documented; reproducible results with hardware and versions |
 | 5 | Deployment, documentation, public release | HTTPS deployment; safe public demo |
 | 6 | Resume integration and interview preparation | Claims traceable to evidence; owner can explain the system |
 

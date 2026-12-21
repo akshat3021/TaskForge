@@ -1,5 +1,6 @@
 """Project-scoped job API; transport and identity are checked separately."""
 
+import asyncio
 import re
 from datetime import datetime
 from typing import Annotated, Any
@@ -8,6 +9,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
+from starlette.requests import ClientDisconnect
 
 from taskforge.api.access import ProjectId, Sessions, require_local_caller
 from taskforge.db.models import JobStatus
@@ -97,7 +99,9 @@ class ErrorResponse(BaseModel):
 
 
 _ERROR_TEXT = {
-    400: "Malformed JSON",
+    400: "Malformed JSON or invalid request framing",
+    408: "Request body deadline exceeded",
+    414: "Query string too large",
     401: "Missing or invalid API key",
     403: "Caller is not local or credentials are disabled",
     404: "Job not found",
@@ -105,8 +109,8 @@ _ERROR_TEXT = {
     413: "Body or payload too large",
     415: "Content-Type is not application/json",
     422: "Validation failed",
-    429: "Project rate or active-job limit reached",
-    503: "Database unavailable, project missing or submission outcome unknown",
+    429: "Local or project rate or active-job limit reached",
+    503: "API busy, database unavailable, project missing or submission outcome unknown",
 }
 
 
@@ -140,22 +144,43 @@ router = APIRouter(
     prefix="/api/v1/jobs",
     tags=["jobs"],
     dependencies=[Depends(require_local_caller)],
-    responses=errors(401, 403, 429, 503),
+    responses=errors(401, 403, 414, 429, 503),
 )
 
 
 async def _read_body(request: Request) -> bytes:
-    # A JSON content type forces browsers to preflight cross-origin requests, which fails.
-    media_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
-    if media_type != "application/json":
+    # Reject ambiguous metadata; actual framing remains the HTTP server's responsibility.
+    content_types = request.headers.getlist("content-type")
+    media_type = content_types[0].split(";")[0].strip().lower() if content_types else ""
+    encodings = request.headers.getlist("content-encoding")
+    if (
+        len(content_types) != 1
+        or media_type != "application/json"
+        or (encodings and encodings != ["identity"])
+    ):
         raise RequestRejected(
-            415, "unsupported_media_type", "Content-Type must be application/json"
+            415, "unsupported_media_type", "An uncompressed application/json body is required"
         )
-    body = bytearray()
-    async for chunk in request.stream():  # Bounded even without Content-Length.
-        body += chunk
-        if len(body) > MAX_BODY_BYTES:
+    lengths = request.headers.getlist("content-length")
+    if lengths:
+        if len(lengths) != 1 or not re.fullmatch(r"[0-9]{1,20}", lengths[0]):
+            raise RequestRejected(400, "invalid_content_length", "Invalid Content-Length")
+        if int(lengths[0]) > MAX_BODY_BYTES:
             raise RequestRejected(413, "body_too_large", "Request body exceeds 128 KiB")
+    body = bytearray()
+    try:
+        async with asyncio.timeout(request.app.state.api_body_timeout_seconds):
+            async for chunk in request.stream():
+                # Check before copying a potentially oversized ASGI chunk.
+                if len(chunk) > MAX_BODY_BYTES - len(body):
+                    raise RequestRejected(413, "body_too_large", "Request body exceeds 128 KiB")
+                body += chunk
+    except TimeoutError:
+        raise RequestRejected(408, "body_timeout", "Request body deadline exceeded") from None
+    except ClientDisconnect:
+        raise RequestRejected(400, "client_disconnected", "Request body was interrupted") from None
+    if lengths and len(body) != int(lengths[0]):
+        raise RequestRejected(400, "invalid_content_length", "Invalid Content-Length")
     return bytes(body)
 
 
@@ -176,7 +201,7 @@ def _idempotency_key(request: Request) -> str | None:
     response_model=SubmissionResponse,
     responses={
         200: {"model": SubmissionResponse, "description": "Idempotent replay"},
-        **errors(400, 409, 413, 415, 422),
+        **errors(400, 408, 409, 413, 415, 422),
     },
     openapi_extra={
         "requestBody": {

@@ -1,8 +1,8 @@
 """JSON logging on the standard library.
 
-Redaction covers two explicit cases: structured fields with sensitive names, and
-credentials embedded in URLs. It cannot recognise a secret pasted into free text,
-so callers must not put secrets in log messages.
+Redaction covers structured fields with sensitive names, URL credentials and
+complete TaskForge-format tokens. Arbitrary secrets are not recognisable, so
+callers must not put secrets in log messages.
 """
 
 import json
@@ -31,6 +31,7 @@ _SENSITIVE_NAMES = (
     "dsn",
 )
 _URL_CREDENTIALS = re.compile(r"(?<=://)[^/\s'\"]+(?=@)")
+_TASKFORGE_TOKEN = re.compile(r"tf_[0-9a-f]{32}\.[0-9a-f]{64}|tfo_[0-9a-f]{64}", re.IGNORECASE)
 # Attributes every LogRecord has; anything else was passed through `extra=`.
 _STANDARD_ATTRIBUTES = frozenset(logging.makeLogRecord({}).__dict__) | {
     "message",
@@ -41,7 +42,7 @@ _STANDARD_ATTRIBUTES = frozenset(logging.makeLogRecord({}).__dict__) | {
 
 
 def _scrub(text: str) -> str:
-    return _URL_CREDENTIALS.sub(REDACTED, text)
+    return _TASKFORGE_TOKEN.sub(REDACTED, _URL_CREDENTIALS.sub(REDACTED, text))
 
 
 def _sanitize(key: str, value: object) -> object:
@@ -49,7 +50,7 @@ def _sanitize(key: str, value: object) -> object:
     if any(name in normalized for name in _SENSITIVE_NAMES):
         return REDACTED
     if isinstance(value, Mapping):
-        return {str(k): _sanitize(str(k), v) for k, v in value.items()}
+        return {_scrub(str(k)): _sanitize(str(k), v) for k, v in value.items()}
     if isinstance(value, list | tuple | set | frozenset):
         return [_sanitize(key, item) for item in value]
     if isinstance(value, float):

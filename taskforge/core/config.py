@@ -38,6 +38,10 @@ class Settings(BaseSettings):
     operator_token: SecretStr | None = None
     api_max_active_jobs: int = Field(default=1000, ge=1, le=100_000)
     api_requests_per_minute: int = Field(default=120, ge=1, le=100_000)
+    # Process-local pre-authentication guard; separate from the shared project budget.
+    api_local_requests_per_minute: int = Field(default=600, ge=1, le=100_000)
+    api_local_max_in_flight: int = Field(default=32, ge=1, le=128)
+    api_body_timeout_seconds: float = Field(default=10, ge=0.1, le=60)
     # Comma-separated task types that may be submitted. Nothing is enabled by default.
     enabled_tasks: Annotated[frozenset[str], NoDecode] = frozenset()
     # Small by default: every connection is a PostgreSQL backend process.

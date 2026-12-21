@@ -24,6 +24,20 @@ def require_local_caller(request: Request) -> None:
     hosts = request.headers.getlist("host")
     if client not in _LOOPBACK_CLIENTS or len(hosts) != 1 or not _LOCAL_HOST.fullmatch(hosts[0]):
         raise RequestRejected(403, "local_access_only", "Only local callers are allowed")
+    # Browser signals supplement (not replace) loopback and Bearer checks.
+    # The Vite proxy sends same-origin browser GETs to the monitoring prefix.
+    sites = request.headers.getlist("sec-fetch-site")
+    origins = request.headers.getlist("origin")
+    allowed_origins = {f"{request.scope['scheme']}://{hosts[0].lower()}"}
+    if request.method == "GET" and request.scope["path"].startswith("/api/v1/monitoring/"):
+        allowed_origins.update({"http://127.0.0.1:5173", "http://127.0.0.1:4173"})
+    if (
+        len(sites) > 1
+        or (sites and sites[0] not in {"same-origin", "none"})
+        or len(origins) > 1
+        or (origins and origins[0] not in allowed_origins)
+    ):
+        raise RequestRejected(403, "browser_origin_denied", "Cross-origin request denied")
 
 
 def get_sessions(request: Request) -> sessionmaker[Session]:

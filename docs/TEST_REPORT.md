@@ -1,5 +1,46 @@
 # Test report
 
+## Phase 4A — owner Windows acceptance (2026-12-21)
+
+Source baseline: a46bc30; Phase 4A patch applied cleanly from repository root.
+Owner CMD output: Windows, Python 3.12.10, pytest 9.2.0.
+
+| Check | Observed result |
+|---|---|
+| Lock / sync | Passed (35 resolved, 34 checked) |
+| Ruff lint / format | Passed, 90 files formatted |
+| Security boundary targeted unit | 23 passed in 12.93 s |
+| Logging targeted unit | 16 passed in 1.80 s |
+| Full unit | 327 passed in 46.07 s |
+| Full disposable PostgreSQL integration | 211 passed, 2 skipped in 225.82 s |
+| Git apply / diff whitespace | Passed |
+| Dashboard overview, jobs, attempts, worker health | Screenshots show functioning live data |
+| Remaining polling/authentication smoke | Owner confirmed both checks passed |
+
+Total backend passes: 538, two skips, no failures. Targeted suites are subsets
+of the full unit suite and are not added again. Screenshots show 13 jobs
+(12 succeeded, one dead-letter), one successful attempt at 534 ms, newly
+registered security-verification-worker ONLINE/ACTIVE with heartbeat age
+4.3 s, and 10-second polling enabled. Owner confirmed remaining checks in chat;
+no separate screenshots provided for sign-out/rejected token or timestamp
+change. No fresh Windows frontend build/audit run required for unchanged
+dashboard; prior 11 frontend passes remain Phase 3B evidence. No benchmarks,
+public deployment, remote CI, or Docker results claimed. Phase 4A accepted
+for local use; Git checkpoint pending.
+
+
+## Phase 4A candidate — sandbox (2026-12-21)
+
+Python 3.12.16, Linux, uv 0.13.15. Baseline 302 unit passes; new full
+unit suite **327 passed in 15.89 s** (25 new). Ruff lint and format passed
+(89 files); locked sync passed; uv audit --locked reported no known
+vulnerabilities or adverse project statuses in 34 packages. Audit is not a
+security guarantee. Prior export had three formatting discrepancies in
+monitoring files; normalized to pinned Ruff before constructing the patch
+against the owner's previously formatted baseline. No logic changes there.
+No PostgreSQL server in this sandbox, so integration and Windows dashboard
+smoke were NOT RUN for 4A. See SECURITY_REVIEW.md.
+
 ## Phase 3B dashboard — owner Windows acceptance (2026-12-21)
 
 Owner output and screenshots; the sandbox did not independently reproduce

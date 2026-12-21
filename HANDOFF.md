@@ -2,9 +2,9 @@
 
 **Owner:** Akshat Aswal
 **Last confirmed update:** 2026-12-21
-**Work status:** ACTIVE — Phase 3B dashboard accepted on owner Windows; Git checkpoint pending.
-**Last accepted source checkpoint:** `b80ad55`, tag `phase-3b-monitoring`, branch `main` (owner Git output).
-**Latest verified implementation:** Phase 3B monitoring backend and local dashboard. Owner Windows browser verification accepted; full Phase 3B Git checkpoint pending.
+**Work status:** ACTIVE — Phase 4A verified and accepted; Git checkpoint pending.
+**Last accepted source checkpoint:** `383d958`, tag `phase-3b`; latest accepted documentation `a46bc30` on main (owner Git output).
+**Latest verified implementation:** Phase 4A local request hardening and credential redaction, accepted on owner Windows evidence.
 
 ## 1. Start here in a new chat or agent session
 
@@ -64,8 +64,8 @@ adoption, exactly-once execution, or measured throughput.
 | 2C.2 | Watchdog and hung-handler process termination | 8785a11 (phase-2c2) |
 | 3A.1 | Project API keys and tenant isolation | ef71569 (phase-3a1) |
 | 3A.2 | Resource quotas and rate limiting, scheduling review | a5f4a1c (phase-3a2) |
-| 3B | Metrics, operator monitoring and developer dashboard | Backend b80ad55 (phase-3b-monitoring); dashboard accepted, checkpoint pending |
-| 4 | Security review, fault simulation, reproducible benchmarking | Not started |
+| 3B | Metrics, operator monitoring and developer dashboard | Backend b80ad55; dashboard 383d958 (phase-3b); docs a46bc30 |
+| 4 | Security review, fault simulation, reproducible benchmarking | 4A accepted, Git checkpoint pending; 4B/4C pending |
 | 5 | Deployment and public release | Not started |
 | 6 | Resume integration and interview preparation | Not started |
 
@@ -217,10 +217,15 @@ See docs/TEST_REPORT.md for unverified optional interactions and limitations.
 Latest recorded totals: 302 backend unit, 211 PostgreSQL integration and
 11 frontend passes; two platform skips. Not a single combined new run.
 
-Commit the accepted dashboard and documentation checkpoint on owner main,
-push, and create annotated tag phase-3b. Confirm the resulting Git hash and clean
-working tree before starting Phase 4. Do not invent the commit hash. Phase 4 is
-security review, failure simulation and benchmarking; not started.
+Owner confirmed Phase 3B tag at 383d958 and documentation pushed through
+a46bc30. Phase 4A adds local admission hardening, browser boundary,
+body deadline and log-token redaction; see docs/SECURITY_REVIEW.md.
+Sandbox: 327 unit passes, lock/lint/format and dependency audit passed.
+Owner Windows: 327 unit and 211 integration passes, 2 platform skips;
+lock/sync/Ruff/diff checks passed. Dashboard live overview, job/attempt history,
+new worker heartbeat and owner-confirmed remaining checks passed. Commit from
+repository root and push main and phase-4a tag before starting 4B. Phase 4B fault
+simulation and 4C reproducible benchmarks are pending.
 Do not overwrite the repository using a backup ZIP.
 
 ## 6. Open engineering risks / future scope
@@ -232,7 +237,7 @@ Do not overwrite the repository using a backup ZIP.
   Watchdog cannot run while process/GIL frozen and does not supervise database
   claim/finalization network stalls. Lease expiry does not prove execution stopped.
 - New global monitoring API requires an opt-in operator token; legacy trusted-local worker listing remains.
-  Project limits are verified on owner Windows; unauthenticated abuse, retention,
+  Project limits are verified on owner Windows; distributed admission, edge protection, retention,
   production operator access and safe public demo remain pending.
 - Strict priority/fairness is not guaranteed with SKIP LOCKED and no ageing.
 - Exact Windows Ctrl+C semantics, remote CI, Docker and deployment verification

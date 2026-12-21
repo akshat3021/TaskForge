@@ -437,3 +437,17 @@ stored in React state, sent as a Bearer header, and never written to browser
 storage. Local browser/process access is trusted; this is not a production
 authentication or deployment boundary. No client-side persistence of metrics,
 WebSockets, mutations, or claim of globally consistent cross-request snapshots.
+
+
+### Phase 4A — local request admission and credential redaction
+
+A pure ASGI middleware gates local/test versioned routes before router
+dependencies, authentication and database lookups. A fixed-window counter and
+in-flight counter share one short lock and constant-size state per app instance.
+The counter is deliberately not keyed on untrusted addresses or credentials.
+It is separate from transactional PostgreSQL project quotas. A finally block
+releases the in-flight slot after the response or cancellation. Request-body
+deadline covers streaming after authentication, not TCP or database time.
+Origin/Fetch Metadata checks supplement loopback Host/client checks, not
+authentication; browser monitoring uses the local Vite proxy. See
+docs/SECURITY_REVIEW.md for limitations and remaining public release gates.

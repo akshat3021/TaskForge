@@ -2,11 +2,11 @@
 
 A background job processing engine on PostgreSQL, built to study concurrency control, crash recovery and reliable delivery.
 
-**Status: Phase 3B monitoring backend and dashboard accepted locally on owner Windows; dashboard Git checkpoint pending.** See [PROJECT_STATE.md](PROJECT_STATE.md).
+**Status: Phase 4A local security hardening accepted on owner Windows; Git checkpoint pending.** See [PROJECT_STATE.md](PROJECT_STATE.md).
 
 | Implemented | Planned (not built) |
 |---|---|
-| Job submission, idempotency, queries; project API keys; queue quotas and rate limits | Unauthenticated abuse controls and retention |
+| Job submission, idempotency, queries; project API keys; queue quotas and rate limits | Distributed/edge admission controls and retention |
 | Workers: claim, run, lease renewal, retries, dead-letter | Deployment restart policy |
 | Worker heartbeats and `GET /api/v1/workers` health; operator monitoring metrics | Historical metrics retention |
 | Expired-lease recovery; handler watchdog | Fault simulation and benchmarks |
@@ -287,3 +287,18 @@ are accessible through this UI.
   should be labelled. Restart the API and verify that a subsequent refresh works.
 - Sign out and reload; the token field must be empty. Inspect the layout at
   a narrow viewport. Compose/remote CI and public deployment are separate gates.
+
+
+## Local API hardening (Phase 4A)
+
+The local/test API applies a shared process-local budget before authentication:
+600 admitted requests per 60-second window, at most 32 concurrent requests,
+4 KiB maximum query string and a 10-second total job-body read deadline.
+The existing 128 KiB body limit and transactional project quotas still apply.
+These defaults can be changed using `TASKFORGE_API_LOCAL_REQUESTS_PER_MINUTE`,
+`TASKFORGE_API_LOCAL_MAX_IN_FLIGHT` and `TASKFORGE_API_BODY_TIMEOUT_SECONDS`.
+429 and 503 admission responses include Retry-After; oversized query strings
+return 414 and slow body reads return 408. Cross-origin browser requests are
+denied; the existing local dashboard proxy remains supported. Project and
+operator responses are marked no-store. See [security review](docs/SECURITY_REVIEW.md)
+for limits and the verification gate. Do not expose this configuration publicly.

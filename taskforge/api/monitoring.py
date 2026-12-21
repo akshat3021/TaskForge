@@ -99,7 +99,7 @@ router = APIRouter(
     prefix="/api/v1/monitoring",
     tags=["monitoring"],
     dependencies=[Depends(require_local_caller), Depends(require_operator)],
-    responses=errors(401, 403, 503),
+    responses=errors(401, 403, 414, 429, 503),
 )
 
 

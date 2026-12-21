@@ -13,6 +13,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import sessionmaker
 
 from taskforge.api import jobs, monitoring, workers
+from taskforge.api.boundary import LocalAdmission, LocalApiBoundary
 from taskforge.api.errors import register_error_handlers
 from taskforge.core.config import Settings
 from taskforge.core.logging import configure_logging
@@ -90,6 +91,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         if settings.operator_token is not None
         else None
     )
+    app.state.api_body_timeout_seconds = settings.api_body_timeout_seconds
     app.state.api_max_active_jobs = settings.api_max_active_jobs
     app.state.api_requests_per_minute = settings.api_requests_per_minute
     app.state.worker_offline_after = settings.worker_offline_threshold_seconds
@@ -104,6 +106,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     # Production remains closed until security and release gates are complete.
     if settings.environment in ("local", "test"):
+        app.add_middleware(
+            LocalApiBoundary,
+            admission=LocalAdmission(
+                settings.api_local_requests_per_minute, settings.api_local_max_in_flight
+            ),
+        )
         app.include_router(jobs.router)
         if app.state.operator_digest is not None:
             app.include_router(monitoring.router)
