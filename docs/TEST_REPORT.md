@@ -1,5 +1,32 @@
 # Test report
 
+## Phase 3B dashboard candidate — sandbox, 2026-12-21
+
+Baseline: owner Git output confirms b80ad55 / phase-3b-monitoring, clean
+main and origin/main. Implementation uses the synchronized checkpoint export;
+private remote commit not independently checked. No Python or schema changes.
+
+| Check | Result |
+|---|---|
+| Node/npm | 24.24.0 / 11.21.3 (Linux sandbox) |
+| npm ci (lockfile, clean install) | Passed including offline reinstall |
+| npm test | 11 passed (client request/response validation and display helpers) |
+| TypeScript check plus Vite production build | Passed |
+| Bundle size | JS 211.30 kB (66.51 kB gzip); CSS 8.48 kB (2.55 kB gzip); not a throughput measurement |
+| npm audit | Initial Vite 7.2.6 flagged critical; repinned Vite 7.3.8, zero known vulnerabilities reported |
+| Built preview HTTP smoke | Passed: index served; synthetic monitoring request forwarded to loopback API stub with expected Host and Bearer header |
+| Bundle credential-pattern scan | No full operator-token pattern or Psycopg URL found in the generated assets |
+| Browser smoke | NOT RUN: Chromium launcher missing executable |
+| Live PostgreSQL-backed UI / Windows / remote CI | NOT RUN; owner acceptance required |
+
+Client tests use synthetic responses: they verify local read paths, request
+headers, validation, cancellation, safe errors, response shape and formatting.
+They do not replace tests against the actual API or browser interactions.
+Python suite unchanged and not rerun for this source-only frontend addition;
+last accepted owner backend evidence is below. No production deployment or
+benchmark claimed.
+
+
 ## Phase 3B monitoring backend — owner Windows verification (2026-12-21)
 
 Baseline owner Git a5f4a1c, phase-3a2 (282 unit, 205 integration passes and 2 skips). Python compilation, lock check offline and diff whitespace passed. Locked sync blocked by unavailable uvicorn 0.55.0 wheel; Implementer Ruff, pytest and live API NOT RUN here. No migration or dependency changes. Owner Windows evidence:

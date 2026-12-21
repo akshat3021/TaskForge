@@ -96,5 +96,10 @@ No releases yet.
 - Read-only snapshot overview and metadata-only monitoring endpoints for jobs,
   attempts and workers, no new migration or dependencies.
 - Phase 3A.2 owner Git checkpoint confirmed: a5f4a1c, phase-3a2.
-- Dashboard UI follows backend verification.
+- Monitoring backend checkpoint b80ad55 pushed and tagged phase-3b-monitoring.
+
+### Phase 3B dashboard candidate
+- Local React/TypeScript/Vite operator console with overview, job and attempt inspection, worker health, filtering and paging.
+- Memory-only operator session, bounded polling, stale/error states, typed API client and locked npm dependencies.
+- Frontend tests and build passed in sandbox; owner browser acceptance pending.
 - Owner verification: 302 unit, 211 PostgreSQL integration passes (2 skips), lock/lint/format/diff checks and live overview, worker and job endpoints passed. Git checkpoint pending.

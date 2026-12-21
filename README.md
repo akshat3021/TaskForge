@@ -2,16 +2,16 @@
 
 A background job processing engine on PostgreSQL, built to study concurrency control, crash recovery and reliable delivery.
 
-**Status: Phase 3A.2 accepted at a5f4a1c; Phase 3B monitoring backend verified on owner Windows; checkpoint pending.** See [PROJECT_STATE.md](PROJECT_STATE.md).
+**Status: Phase 3B monitoring backend accepted at b80ad55; dashboard candidate awaiting owner verification.** See [PROJECT_STATE.md](PROJECT_STATE.md).
 
 | Implemented | Planned (not built) |
 |---|---|
 | Job submission, idempotency, queries; project API keys; queue quotas and rate limits | Unauthenticated abuse controls and retention |
 | Workers: claim, run, lease renewal, retries, dead-letter | Deployment restart policy |
-| Worker heartbeats and `GET /api/v1/workers` health; operator monitoring metrics | Dashboard UI |
-| Expired-lease recovery; handler watchdog | Monitoring dashboard |
+| Worker heartbeats and `GET /api/v1/workers` health; operator monitoring metrics | Historical metrics retention |
+| Expired-lease recovery; handler watchdog | Fault simulation and benchmarks |
 | Validated configuration, JSON logging; local operator authentication | Production operator lifecycle |
-| Unit and PostgreSQL integration tests, CI definition | Monitoring dashboard and benchmarks |
+| Unit and PostgreSQL integration tests, CI definition; local React dashboard candidate | Dashboard acceptance and deployment verification |
 
 ## Setup
 
@@ -238,5 +238,52 @@ The mean submission-to-first-claim duration includes intentional scheduling dela
 it is not runnable-queue latency. Empty averages are null, and no rate or duration
 is a throughput benchmark. Counts use a short read-only snapshot per request.
 Pages are bounded, but aggregate queries may scan historical rows; use moderate
-polling (10 seconds or slower) and benchmark before exposing at scale. No dashboard
-UI yet; it follows the backend Git checkpoint.
+polling (10 seconds or slower) and benchmark before exposing at scale. The local dashboard uses these endpoints.
+
+## Local operations dashboard (Phase 3B)
+
+Requires Node.js 22.20 or newer and npm. From the repository root, after configuring
+`TASKFORGE_OPERATOR_TOKEN` as above and starting PostgreSQL and the API locally:
+
+```cmd
+cd dashboard
+npm ci
+npm test
+npm run typecheck
+npm run build
+npm run dev
+```
+
+Open http://127.0.0.1:5173 and enter the operator token in the password field.
+Never paste the token into a chat, source file, URL, console or screenshot.
+The token is held only in React memory and cleared on sign-out or reload.
+Project API keys cannot authenticate the dashboard. The frontend uses GET-only
+monitoring calls via a local Vite proxy; no CORS configuration or new backend routes
+are needed. Do not expose either listener to a network or use a public reverse proxy.
+For a built local preview, stop the dev server and use `npm run preview` on port 4173.
+
+The overview shows current job/worker distribution, expired assignments,
+24-hour terminal-job success rate, and attempt/claim means. Jobs filters
+by status and project UUID and shows paginated metadata and attempt history.
+Workers filters by derived health and distinguishes recorded assignment
+from lease validity. Polling waits ten seconds after each response;
+manual refresh is available. Navigation aborts the previous request.
+An outage marks the last successful polling snapshot stale rather than treating
+it as zero counts. A rejected token signs the operator out. Snapshot pages can
+change between requests; this is not a historical time-series or benchmark.
+No submissions, cancellations, retries, credentials, payloads or results
+are accessible through this UI.
+
+### Dashboard acceptance check
+
+- Run `npm ci`, `npm audit`, `npm test`, `npm run typecheck` and `npm run build`.
+- Test a wrong token, then the correct operator token. Verify overview against
+  the live API. Empty observation windows must display a dash, not a fabricated rate.
+- Open Jobs, try status and project filters (including an invalid UUID),
+  inspect an existing job's attempts, and exercise paging if enough rows exist.
+- Open Workers; verify health filters and assignment/lease fields. Run one local
+  worker if needed to see a changing heartbeat. Check that data updates.
+- Stop the API temporarily and allow a polling request to complete; stale data
+  should be labelled. Restart the API and verify that a subsequent refresh works.
+- Sign out and reload; the token field must be empty. Inspect the layout at
+  a narrow viewport. Compose/remote CI and public deployment are separate gates.

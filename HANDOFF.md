@@ -2,9 +2,9 @@
 
 **Owner:** Akshat Aswal
 **Last confirmed update:** 2026-12-21
-**Work status:** ACTIVE — Phase 3B monitoring backend accepted on owner Windows; Git checkpoint pending. Dashboard not yet implemented.
-**Last accepted source checkpoint:** `a5f4a1c`, tag `phase-3a2`, branch `main` (owner Git output).
-**Latest verified implementation:** Phase 3B monitoring backend verified on owner Windows, Git checkpoint pending. Last pushed checkpoint remains a5f4a1c (Phase 3A.2). UI follows checkpoint confirmation.
+**Work status:** ACTIVE — Phase 3B dashboard candidate awaiting owner verification.
+**Last accepted source checkpoint:** `b80ad55`, tag `phase-3b-monitoring`, branch `main` (owner Git output).
+**Latest verified implementation:** Phase 3B monitoring backend. Dashboard candidate builds/tests in sandbox; owner live browser verification pending.
 
 ## 1. Start here in a new chat or agent session
 
@@ -42,7 +42,7 @@ adoption, exactly-once execution, or measured throughput.
   private/unreachable to the implementation sandbox; do not assume remote access.
 - Software: Python 3.12 (owner 3.12.10), uv (required >=0.11.32), FastAPI,
   SQLAlchemy 2, Psycopg 3, Alembic, PostgreSQL 17 (owner 17.12), Pytest, Ruff.
-  Lockfile remains authoritative. React/TypeScript/Vite planned for Phase 3B.
+  Lockfile remains authoritative. React/TypeScript/Vite dashboard candidate in Phase 3B (separate npm lock).
 - One PostgreSQL database is the durable queue. Separate API and worker processes
   share a modular Python package. No Redis, Celery, Kafka, Kubernetes or mandatory
   Docker. Polling first; WebSockets deferred unless justified.
@@ -64,7 +64,7 @@ adoption, exactly-once execution, or measured throughput.
 | 2C.2 | Watchdog and hung-handler process termination | 8785a11 (phase-2c2) |
 | 3A.1 | Project API keys and tenant isolation | ef71569 (phase-3a1) |
 | 3A.2 | Resource quotas and rate limiting, scheduling review | a5f4a1c (phase-3a2) |
-| 3B | Metrics, operator monitoring and developer dashboard | Backend runtime accepted; Git checkpoint and UI pending |
+| 3B | Metrics, operator monitoring and developer dashboard | Backend b80ad55 (phase-3b-monitoring); dashboard candidate pending |
 | 4 | Security review, fault simulation, reproducible benchmarking | Not started |
 | 5 | Deployment and public release | Not started |
 | 6 | Resume integration and interview preparation | Not started |
@@ -199,10 +199,21 @@ integration setup had six connection timeout errors; subsequent full suite passe
 cause unconfirmed. Live operator overview, workers and jobs requests returned real
 data: 1 queued, 11 succeeded, 1 dead-letter, 0 online, 5 offline, 6 stopped;
 jobs page limit 5, has_more true. No manual attempt-history request claimed.
-Apply documentation-only checkpoint patch, commit, tag phase-3b-monitoring and push.
-Confirm Git output; then implement React/TypeScript/Vite UI. All operator routes
+Owner confirmed backend checkpoint b80ad55 and phase-3b-monitoring pushed, clean main.
+Dashboard implementation follows that snapshot; verify with the README checklist. All operator routes
 remain local-only, read-only, opt-in; production operator lifecycle, retention,
 public exposure and benchmarking remain pending.
+
+### Dashboard candidate verification
+
+Apply the incremental dashboard patch against the accepted backend checkpoint.
+Use Node.js >=22.20, `cd dashboard`, `npm ci`, `npm audit`, `npm test`,
+`npm run typecheck`, `npm run build`, `npm run dev`. Configure the operator token
+privately in the backend .env and enter it in the UI. Follow README.md for the
+manual live acceptance checklist. Sandbox: 11 frontend tests and build passed,
+audit zero known vulnerabilities after Vite upgrade. Browser executable missing;
+no UI runtime acceptance, no Windows frontend results. No Phase 4 until accepted.
+Do not overwrite the repository using a backup ZIP.
 
 ## 6. Open engineering risks / future scope
 
@@ -214,7 +225,7 @@ public exposure and benchmarking remain pending.
   claim/finalization network stalls. Lease expiry does not prove execution stopped.
 - New global monitoring API requires an opt-in operator token; legacy trusted-local worker listing remains.
   Project limits are verified on owner Windows; unauthenticated abuse, retention,
-  operator access and safe public demo remain pending.
+  production operator access and safe public demo remain pending.
 - Strict priority/fairness is not guaranteed with SKIP LOCKED and no ageing.
 - Exact Windows Ctrl+C semantics, remote CI, Docker and deployment verification
   remain incomplete. No measured performance results or public deployment.

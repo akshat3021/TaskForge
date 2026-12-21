@@ -417,7 +417,23 @@ threadpool and release sessions after response construction. Per-request
 snapshots do not guarantee consistency across pages or endpoints.
 
 Historical aggregates may scan tables; existing database timeouts apply. No
-metrics collector, additional connection pool or migration. Dashboard will poll
-these endpoints only after backend verification, without bundling privileged
-credentials. Full production operator identity, expiry/revocation, audit, and
+metrics collector, additional connection pool or migration. The dashboard polls these endpoints without bundling privileged credentials. Full production operator identity, expiry/revocation, audit, and
 unauthenticated abuse defenses remain outside this local-only increment.
+
+### Phase 3B local operator UI
+
+`dashboard/` is a separately locked React/TypeScript/Vite application.
+It renders only verified monitoring API metadata and aggregate fields.
+A local Vite proxy (127.0.0.1:5173 dev, 4173 preview) forwards the monitoring
+prefix to the loopback API on port 8000. No CORS or FastAPI changes, no new
+database connection management, and no dependency on the API for building.
+Only the active screen polls, plus an optional selected job attempt panel.
+Polling starts immediately and waits 10 seconds after completion; each
+request has a 12-second timeout and path changes cancel prior requests.
+The client validates rendered response fields before displaying them.
+Failed periodic polls retain the previous successful snapshot with a stale
+warning; HTTP 401 resets the session. The operator token is entered once,
+stored in React state, sent as a Bearer header, and never written to browser
+storage. Local browser/process access is trusted; this is not a production
+authentication or deployment boundary. No client-side persistence of metrics,
+WebSockets, mutations, or claim of globally consistent cross-request snapshots.

@@ -1,9 +1,9 @@
 # Project state
 
-**Status: PHASE_3B_MONITORING_BACKEND_VERIFIED_AWAITING_CHECKPOINT** · Checkpoint review: 2026-12-21
+**Status: PHASE_3B_DASHBOARD_AWAITING_VERIFICATION** · Checkpoint review: 2026-12-21
 
 ## Phase history
-Phases 0 to 2C.2 accepted for checkpoint; Phase 2 is complete. Phase 3A.1 runtime verification and Git checkpoint complete (ef71569, phase-3a1); 3A.2 accepted and pushed as a5f4a1c (phase-3a2); Phase 3B monitoring backend accepted on owner Windows; Git checkpoint pending. Phase 2A was verified on the owner's Windows laptop, committed as `dee6b40` and pushed.
+Phases 0 to 2C.2 accepted for checkpoint; Phase 2 is complete. Phase 3A.1 runtime verification and Git checkpoint complete (ef71569, phase-3a1); 3A.2 accepted and pushed as a5f4a1c (phase-3a2); Phase 3B monitoring backend accepted on owner Windows and pushed at b80ad55 (phase-3b-monitoring); dashboard candidate awaiting verification. Phase 2A was verified on the owner's Windows laptop, committed as `dee6b40` and pushed.
 
 ## Approved scope
 Phase 2B plus TF-009 to TF-012 and two Windows-specific test corrections; Phase 2B checkpoint `4b70162`, tag `phase-2b`, pushed and clean (owner screenshot). Phase 2C.1 implements expired-lease recovery and was pushed as `826285d` with tag `phase-2c1` (owner screenshot). Phase 2C.2 implements the execution watchdog and is accepted on the owner's Windows evidence; pushed as `8785a11` with tag `phase-2c2` and clean working tree (owner screenshot). Phase 3A is split into 3A.1 authentication and 3A.2 abuse controls, to keep acceptance gates focused. Implementation and review now take place in the supervising ChatGPT conversation. Handoff documentation commit `f6bbeb4` was pushed to main and clean (owner Git output). Owner resumed on 2026-12-21.
@@ -55,7 +55,7 @@ Project API keys use a 128-bit random public identifier plus a 256-bit random se
 - Timeouts bound normal failures, not every network stall.
 - A worker that dies stays `ACTIVE`. The workers table has no retention, so it grows with each process start.
 - A forced shutdown consumes one attempt; a stalled control thread ends the worker with status 1 and leaves its row `ACTIVE`.
-- Authentication implemented and verified on owner Windows. Jobs and workers are still local-only; global worker monitoring is restricted to explicitly unauthenticated trusted local mode. Project quotas and authenticated request-rate limits are now verified; unauthenticated abuse controls and operator authentication are pending. Revocation does not cancel previously admitted requests or jobs. All database operators and workers remain trusted.
+- Authentication implemented and verified on owner Windows. Jobs and workers are still local-only; global worker monitoring is restricted to explicitly unauthenticated trusted local mode. Project quotas and authenticated request-rate limits are now verified; unauthenticated abuse controls and production operator lifecycle are pending; opt-in local operator authentication is verified in Phase 3B. Revocation does not cancel previously admitted requests or jobs. All database operators and workers remain trusted.
 
 ## Behaviour clarified by the corrections
 - No claim is started once shutdown has been observed (loop and `--once`); a claim already in flight is run and recorded, because a signal cannot be atomic with a transaction.
@@ -106,12 +106,25 @@ Live authenticated overview, workers and jobs returned real data: 13 total jobs
 were null. Attempt inspection is covered by integration tests; no manual live
 attempt request reported. Implementer runtime, remote CI and Docker not run.
 
-## Next proposed task
-Apply documentation-only checkpoint patch, commit and push Phase 3B monitoring
-backend, annotate tag phase-3b-monitoring, confirm clean synchronized working tree.
-Then implement and verify the React/TypeScript/Vite dashboard. Full Phase 3B is
-not accepted until the dashboard passes its own verification.
+## Phase 3B dashboard candidate — 2026-12-21
+
+Owner confirmed clean Git main synchronized with origin at `b80ad55`, annotated
+tag `phase-3b-monitoring` pushed. Dashboard implements local operator sign-in,
+live aggregate overview, job filters/pagination, attempt history and worker health.
+React/TypeScript/Vite only; separate npm lockfile. No Python code, schema or
+dependency changes. No mutation endpoints, credentials persisted in the browser,
+historical series or public exposure. Sandbox Node 24.24.0: locked install, 11
+frontend tests and TypeScript/Vite build passed. npm audit reported a critical
+issue in initial Vite pin; repinned to 7.3.8, audit reported zero known vulnerabilities.
+Browser smoke was blocked by the missing Chromium executable; no live API or
+owner Windows frontend results yet. See docs/TEST_REPORT.md.
+
+## Next verification gate
+Apply dashboard patch onto b80ad55, run npm ci/audit/tests/typecheck/build and
+the live browser checklist in README.md. Record the owner evidence and commit/tag
+only after acceptance. Phase 4 not started.
 
 ## Blockers
-Backend Git checkpoint pending. Public exposure remains blocked on unauthenticated
-abuse protection, production operator lifecycle, retention and release verification.
+Dashboard interactive/runtime verification pending. Public exposure remains
+blocked on unauthenticated abuse protection, production operator lifecycle,
+retention and release verification.
