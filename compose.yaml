@@ -1,4 +1,4 @@
-# Optional development database (see README.md for native alternatives).
+# Optional development database (see docs/OPERATIONS.md for native alternatives).
 services:
   postgres:
     image: postgres:17-alpine

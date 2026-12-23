@@ -32,15 +32,15 @@ Project API keys use a 128-bit random public identifier plus a 256-bit random se
 
 **Supervisor's Windows test correction** (`taskforge-phase2a-windows-test-fix.patch`, tests only) replaced a socket-timing assumption in a startup backoff test with deterministic verification. Applied here once; the tree matched the corrected Phase 2A export first.
 
-**Implementer, Linux sandbox with PostgreSQL 17.12, Phase 2B and corrections:** 248 unit and 178 integration tests; a live smoke test with Uvicorn and worker processes; the 13 failing-then-passing regression tests are itemized in the report. See [docs/TEST_REPORT.md](docs/TEST_REPORT.md). I cannot read the private repository, so commit `dee6b40` is unverified by me.
+**Implementer, Linux sandbox with PostgreSQL 17.12, Phase 2B and corrections:** 248 unit and 178 integration tests; a live smoke test with Uvicorn and worker processes; the 13 failing-then-passing regression tests are itemized in the report. See [docs/TEST_REPORT.md](../TEST_REPORT.md). I cannot read the private repository, so commit `dee6b40` is unverified by me.
 
 **Owner, Windows 10 build 19045, Phase 2B (2026-12-20):** 248 unit passed (44.48 s); after two test-only portability fixes, 176 integration passed, 2 POSIX-signal tests skipped (124.99 s). Lock check (35 packages), locked sync, Ruff lint and format (70 files), and diff whitespace checks passed. The short manual 15 s job logged a successful finish and the worker returned to the prompt. API readiness returned 200. An earlier 30 s job lost confirmed ownership, discarded its result and remained RUNNING with an invalid lease; the worker was listed STOPPED. The cause of lost confirmation was not established. A second 15 s submission was accepted as QUEUED, not verified to completion. See the test report for details. 424 automated passes on Windows; these are not benchmarks.
 
-**Owner, Windows 10 build 19045, Phase 2C.1 (2026-12-20):** Ruff lint and format (72 files), diff whitespace and 249 unit tests passed (76.04 s). Initial full integration run: 184 passed, 1 failed, 2 skipped; renewable-lease test discarded its result after ownership loss. Three isolated reruns passed (6.96, 4.69, 4.91 s). Final full integration run: 185 passed, 2 POSIX skips (175.52 s). Total final automated passes: 434. Live forced process-tree termination during attempt 1: job remained RUNNING, then recovery closed the attempt as LEASE_EXPIRED, scheduled a retry (1.118 s), and a different worker succeeded on attempt 2 (30.058 s). See [docs/TEST_REPORT.md](docs/TEST_REPORT.md). These are verification runs, not benchmarks.
+**Owner, Windows 10 build 19045, Phase 2C.1 (2026-12-20):** Ruff lint and format (72 files), diff whitespace and 249 unit tests passed (76.04 s). Initial full integration run: 184 passed, 1 failed, 2 skipped; renewable-lease test discarded its result after ownership loss. Three isolated reruns passed (6.96, 4.69, 4.91 s). Final full integration run: 185 passed, 2 POSIX skips (175.52 s). Total final automated passes: 434. Live forced process-tree termination during attempt 1: job remained RUNNING, then recovery closed the attempt as LEASE_EXPIRED, scheduled a retry (1.118 s), and a different worker succeeded on attempt 2 (30.058 s). See [docs/TEST_REPORT.md](../TEST_REPORT.md). These are verification runs, not benchmarks.
 
 **Implementer, Phase 2C.2 sandbox:** standalone standard-library watchdog checks passed: 30 normal disarm cycles, cooperative cancellation, exception cleanup and three child-process hard exits (124). Python compilation, offline lock check and diff whitespace passed. Full locked install and PostgreSQL execution blocked by unavailable dependencies/server; Ruff and pytest not run. See test report.
 
-**Owner, Windows 10 build 19045, Phase 2C.2 (2026-12-20):** Ruff lint and format (74 files) and diff whitespace passed. Initial watchdog unit run: 4 passed, 1 failed because the isolated child could not import the package. A test-only fix explicitly supplies the repository import path while retaining the temporary working directory. After correction, 5 watchdog unit tests passed (2.47 s); full unit suite 256 passed (98.54 s); targeted PostgreSQL watchdog/deadline cases 3 passed (44.29 s); full PostgreSQL integration suite 188 passed, 2 POSIX-signal skips (211.82 s). Total final automated passes: 444. The integration tests exercised cooperative deadline cancellation, hard worker exit and recovery with retry and with an exhausted attempt budget. No additional manual crash trial is claimed. See [docs/TEST_REPORT.md](docs/TEST_REPORT.md).
+**Owner, Windows 10 build 19045, Phase 2C.2 (2026-12-20):** Ruff lint and format (74 files) and diff whitespace passed. Initial watchdog unit run: 4 passed, 1 failed because the isolated child could not import the package. A test-only fix explicitly supplies the repository import path while retaining the temporary working directory. After correction, 5 watchdog unit tests passed (2.47 s); full unit suite 256 passed (98.54 s); targeted PostgreSQL watchdog/deadline cases 3 passed (44.29 s); full PostgreSQL integration suite 188 passed, 2 POSIX-signal skips (211.82 s). Total final automated passes: 444. The integration tests exercised cooperative deadline cancellation, hard worker exit and recovery with retry and with an exhausted attempt budget. No additional manual crash trial is claimed. See [docs/TEST_REPORT.md](../TEST_REPORT.md).
 
 ## Unverified
 - Exact Ctrl+C keypress count, retest worker's persisted STOPPED state/exit code, manual second-signal cancellation, and reliable 30 s shutdown under local load.
@@ -130,7 +130,7 @@ two skips. See docs/TEST_REPORT.md for limits; not a benchmark.
 ## Phase 4A security hardening accepted — 2026-12-21
 
 Based on owner-confirmed Phase 3B tag `phase-3b` at `383d958` and final
-documentation commit `a46bc30`. See [security review](docs/SECURITY_REVIEW.md).
+documentation commit `a46bc30`. See [security review](../SECURITY_REVIEW.md).
 Added bounded local pre-authentication admission, concurrency, query length,
 body deadline and framing checks, browser-origin checks and credential log
 redaction. No migration, Python dependency, worker or frontend change.
@@ -146,7 +146,7 @@ polling/authentication checks passed. See docs/TEST_REPORT.md.
 Phase 4A is accepted and owner confirmed clean main pushed at `6e07fcd`
 with annotated `phase-4a` tag. Phase 4B adds five actual PostgreSQL
 session termination tests covering claim, finish, recovery, readiness and
-pool reconnect. See [fault simulation](docs/FAULT_SIMULATION.md). No runtime
+pool reconnect. See [fault simulation](../FAULT_SIMULATION.md). No runtime
 code, dependency, schema or frontend change. Sandbox: 327 unit passes,
 218 integration collected, lint/format and lock passed. PostgreSQL NOT RUN
 in sandbox (no server). Owner Windows: targeted fault suite 5 passed in
@@ -169,4 +169,4 @@ intermittent Windows lease-renewal failure remains a risk.
 
 ## Release candidate review — 2026-12-21
 
-Owner screenshot shows successful CI run #27 for commit `2739a26` (2m 49s). Individual job outcomes and tag are not confirmed. The archive was inspected and Python compilation passed; locked tests were not rerun in this review. See [release checklist](docs/RELEASE.md). No production access change.
+Owner screenshot shows successful CI run #27 for commit `2739a26` (2m 49s). Individual job outcomes and tag are not confirmed. The archive was inspected and Python compilation passed; locked tests were not rerun in this review. See [release checklist](../RELEASE.md). No production access change.

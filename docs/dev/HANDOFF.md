@@ -9,8 +9,8 @@
 ## 1. Start here in a new chat or agent session
 
 Read this file, [AGENTS.md](AGENTS.md), [PROJECT_STATE.md](PROJECT_STATE.md),
-[ARCHITECTURE.md](ARCHITECTURE.md), [ROADMAP.md](ROADMAP.md),
-[docs/TEST_REPORT.md](docs/TEST_REPORT.md), and the relevant [ADRs](docs/adr/).
+[ARCHITECTURE.md](../../ARCHITECTURE.md), [ROADMAP.md](../../ROADMAP.md),
+[docs/TEST_REPORT.md](../TEST_REPORT.md), and the relevant [ADRs](../adr/).
 Inspect the actual repository before changing anything:
 
 ```cmd
